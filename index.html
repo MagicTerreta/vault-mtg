@@ -10446,6 +10446,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
 
 const require = createRequire(path.resolve(process.env.HB_DIR || process.cwd(), 'noop.js'));
 const sharp = require('sharp');
@@ -10489,27 +10490,84 @@ async function pool(items, n, fn) {
   await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
 }
 
-// 1. every paper printing in Scryfall's default bulk file (one per printing; English when it exists)
-const bulk = await (await get(API + '/bulk-data/default-cards')).json();
-console.log('bulk file', bulk.updated_at, bulk.download_uri);
-const res = await get(bulk.download_uri);
+// 1. every paper printing: Scryfall's default bulk file (one per printing; English when it exists),
+//    or, if its download link can't be found, the same list page by page from the search API
 const faces = [], seenKey = new Set();
-await new Promise((resolve, reject) => {
-  const s = Readable.fromWeb(res.body).pipe(parser()).pipe(streamArray());
-  s.on('data', ({ value: c }) => {
-    if (c.digital || c.oversized || c.layout === 'art_series') return;
-    if (c.image_status === 'missing' || c.image_status === 'placeholder') return;
-    const list = c.image_uris && c.image_uris.small ? [c.image_uris.small]
-      : (c.card_faces || []).map((f) => f.image_uris && f.image_uris.small).filter(Boolean);
-    list.forEach((url, f) => {
-      const key = c.set + '|' + c.collector_number + '|' + f;
-      if (seenKey.has(key)) return;
-      seenKey.add(key);
-      faces.push({ key, id: c.id, set: c.set, cn: c.collector_number, name: c.name, face: f, url, ver: (url.split('?')[1] || '') });
-    });
+function addCard(c) {
+  if (!c || c.object === 'error' || c.digital || c.oversized || c.layout === 'art_series') return;
+  if (c.image_status === 'missing' || c.image_status === 'placeholder') return;
+  const list = c.image_uris && c.image_uris.small ? [c.image_uris.small]
+    : (c.card_faces || []).map((f) => f.image_uris && f.image_uris.small).filter(Boolean);
+  list.forEach((url, f) => {
+    const key = c.set + '|' + c.collector_number + '|' + f;
+    if (seenKey.has(key)) return;
+    seenKey.add(key);
+    faces.push({ key, id: c.id, set: c.set, cn: c.collector_number, name: c.name, face: f, url, ver: (url.split('?')[1] || '') });
   });
-  s.on('end', resolve); s.on('error', reject);
-});
+}
+/* a download link anywhere in Scryfall's description of the file (the field has had more than one name) */
+function findLink(o) {
+  if (!o || typeof o !== 'object') return null;
+  for (const k of ['download_uri', 'download_url', 'download', 'url', 'href']) if (typeof o[k] === 'string' && /^https?:\/\//.test(o[k]) && !/api\.scryfall\.com\/bulk-data/.test(o[k])) return o[k];
+  for (const k of Object.keys(o)) {
+    const v = o[k];
+    if (typeof v === 'string' && /^https?:\/\/[^/]*(data|bulk)[^/]*\.scryfall\.(io|com)\//.test(v)) return v;
+    if (v && typeof v === 'object') { const r = findLink(v); if (r) return r; }
+  }
+  return null;
+}
+async function bulkLink() {
+  for (const u of [API + '/bulk-data/default-cards', API + '/bulk-data/default_cards', API + '/bulk-data']) {
+    try {
+      const j = await (await get(u, 2)).json();
+      const item = Array.isArray(j.data) ? j.data.find((x) => x.type === 'default_cards') : j;
+      console.log('bulk description from', u, JSON.stringify(item).slice(0, 600));
+      const link = findLink(item);
+      if (link) return { link, item };
+    } catch (e) { console.log('bulk description failed', u, e.message); }
+  }
+  return null;
+}
+async function streamBulk(link, item) {
+  const res = await get(link);
+  let body = Readable.fromWeb(res.body);
+  const enc = (res.headers.get('content-encoding') || '').toLowerCase();
+  const gz = /\.gz(\?|$)/.test(link) || /gzip/.test(res.headers.get('content-type') || '') || (item && /gzip/.test(String(item.content_type || '')));
+  if (gz && !/gzip/.test(enc)) body = body.pipe(zlib.createGunzip());
+  const jsonl = /\.jsonl(\.gz)?(\?|$)/.test(link) || /ndjson|jsonl/.test(res.headers.get('content-type') || '');
+  if (jsonl) {
+    let rest = '';
+    for await (const chunk of body) {
+      rest += chunk.toString('utf8');
+      const lines = rest.split('\n'); rest = lines.pop();
+      lines.forEach((l) => { l = l.trim().replace(/,$/, ''); if (l && l[0] === '{') addCard(JSON.parse(l)); });
+    }
+    if (rest.trim()) addCard(JSON.parse(rest.trim()));
+    return;
+  }
+  await new Promise((resolve, reject) => {
+    const s = body.pipe(parser()).pipe(streamArray());
+    s.on('data', ({ value }) => addCard(value));
+    s.on('end', resolve); s.on('error', reject);
+  });
+}
+async function searchAll() {
+  let url = API + '/cards/search?q=' + encodeURIComponent('game:paper') + '&unique=prints&include_extras=true&include_variations=true&order=set';
+  for (let page = 1; url; page++) {
+    const j = await (await get(url)).json();
+    (j.data || []).forEach(addCard);
+    if (page % 50 === 0) console.log('search page', page, faces.length);
+    url = j.has_more ? j.next_page : null;
+    await sleep(120);
+  }
+}
+const bl = await bulkLink();
+let viaBulk = false;
+if (bl) {
+  try { console.log('bulk file', bl.link); await streamBulk(bl.link, bl.item); viaBulk = faces.length > +(process.env.HB_MIN_BULK || 1000); }
+  catch (e) { console.log('bulk file failed:', e.message); }
+}
+if (!viaBulk) { console.log('using the search API instead'); faces.length = 0; seenKey.clear(); await searchAll(); }
 console.log('card faces', faces.length);
 
 // 2. keep last week's order (small git diffs), new printings at the end
