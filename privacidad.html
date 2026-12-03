@@ -48,12 +48,12 @@
   <ul>
     <li><strong>Scryfall</strong> (api.scryfall.com, cards.scryfall.io, backs.scryfall.io): para buscar cartas, mostrar sus imágenes y actualizar precios. Se envía el texto que buscas o el identificador de las cartas. <a href="https://scryfall.com/docs/privacy" target="_blank" rel="noopener">Privacidad de Scryfall</a>.</li>
     <li><strong>GitHub Pages</strong>: es donde está alojada la app; GitHub registra las visitas en sus servidores. <a href="https://docs.github.com/es/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">Privacidad de GitHub</a>.</li>
-    <li><strong>Escáner de cartas</strong> (solo si lo usas): la primera vez descarga el lector de texto Tesseract.js desde cdnjs.cloudflare.com y cdn.jsdelivr.net, y sus datos de idioma desde tessdata.projectnaptha.com. La lectura se hace en tu propio dispositivo.</li>
+    <li><strong>Escáner de cartas</strong> (solo si lo usas): descarga una vez, desde esta misma web, las «huellas» visuales de las cartas (unos 4 MB) y las guarda en el dispositivo. Si aún no están disponibles, descarga el lector de texto Tesseract.js desde cdnjs.cloudflare.com y cdn.jsdelivr.net, y sus datos de idioma desde tessdata.projectnaptha.com. El reconocimiento se hace en tu propio dispositivo.</li>
   </ul>
   <p>Las fuentes de letra y los símbolos de maná y de expansión van incluidos con la app, así que no se piden a Google ni a otros servicios.</p>
 
   <h2>Cámara</h2>
-  <p>La app solo pide la cámara cuando abres el escáner. Las imágenes se analizan en el dispositivo para leer el nombre de la carta y no se guardan ni se envían a ningún sitio; solo el nombre leído se usa para buscar la carta en Scryfall.</p>
+  <p>La app solo pide la cámara cuando la activas en el escáner. Las imágenes de la cámara y las fotos que subas se analizan en el dispositivo (se comparan con las huellas visuales de las cartas o, si no las hay, se lee el nombre) y no se guardan ni se envían a ningún sitio; solo la edición y el número de la carta reconocida (o el nombre leído) se usan para pedir sus datos a Scryfall.</p>
 
   <h2>Otros permisos</h2>
   <p>Durante una partida, la app puede mantener la pantalla encendida y hacer vibrar el móvil al tocar los contadores. En la vista «Ver en 3D» puede leer la inclinación del móvil (giroscopio) para mover la carta; ese dato se usa al momento y no se guarda. No se usa la ubicación, los contactos, el micrófono ni ningún otro dato del dispositivo.</p>

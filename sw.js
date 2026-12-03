@@ -6,7 +6,7 @@
 // v5: fonts and set/mana symbols come from ./vendor/ (no Google Fonts, no CDN) and work offline.
 // v6: on a slow or flaky connection the app no longer waits for the network: after 2.5 s it opens the
 //     saved copy (and keeps downloading the new one for next time).
-const CACHE = 'terreta-shell-v6';
+const CACHE = 'terreta-shell-v7';
 const STATIC_ASSETS = ['./manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './vendor/LICENSES.txt',
   './vendor/fonts.css',
@@ -40,6 +40,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // Scryfall API and card images: always network
+  if (url.pathname.indexOf('/huellas/') >= 0) return; // scanner fingerprints: the app keeps its own copy
 
   const isHTML = e.request.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/');
 

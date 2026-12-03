@@ -1331,6 +1331,30 @@
   .scan-placeholder{display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#cfc9db; gap:.6rem; padding:1rem; text-align:center;}
   .scan-placeholder svg{width:34px;height:34px; opacity:.7;}
   #scanCanvas{display:none;}
+  #scanOverlay{position:absolute; inset:0; width:100%; height:100%; pointer-events:none;}
+  .scan-card-guide{position:absolute; left:50%; top:50%; height:84%; aspect-ratio:63/88; transform:translate(-50%,-50%); border:2px dashed rgba(255,255,255,.55); border-radius:4.5%/3.2%; pointer-events:none;}
+  .scan-hud{position:absolute; left:.6rem; right:.6rem; bottom:.6rem; display:flex; align-items:center; gap:.45rem; padding:.45rem .55rem .45rem .7rem; border-radius:999px; background:rgba(13,11,18,.72); color:#fff; font-size:.8rem; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);}
+  .scan-hud.ok{background:rgba(22,101,52,.86);}
+  .scan-hud-t{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .scan-dot{width:8px; height:8px; border-radius:50%; background:#fff; opacity:.8; animation:scanPulse 1.1s ease-in-out infinite; flex-shrink:0;}
+  @keyframes scanPulse{50%{opacity:.25; transform:scale(.7);}}
+  .scan-again{border:none; background:rgba(255,255,255,.22); color:#fff; font-weight:600; font-size:.8rem; border-radius:999px; padding:.25rem .65rem; cursor:pointer; flex-shrink:0;}
+  .scan-torch{position:absolute; top:.6rem; right:.6rem; width:38px; height:38px; border-radius:50%; border:none; background:rgba(13,11,18,.6); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer;}
+  .scan-torch.on{background:#facc15; color:#1a1405;}
+  .scan-db{display:flex; align-items:flex-start; gap:.4rem; flex-wrap:wrap; font-size:.76rem; color:var(--ink-soft); margin:0 auto .7rem; max-width:340px; line-height:1.45;}
+  .scan-db svg{flex-shrink:0; margin-top:2px;}
+  .scan-db.ok{color:var(--good, #15803d);}
+  .scan-db.warn{color:var(--ink-soft);}
+  .scan-db > span{flex:1; min-width:0;}
+  .scan-db-bar{flex-basis:100%; height:4px; border-radius:999px; background:var(--surface-2); overflow:hidden;}
+  .scan-db-bar i{display:block; height:100%; background:var(--accent); transform-origin:left; transition:transform .2s;}
+  .scan-link{border:none; background:none; padding:0; color:var(--accent); font:inherit; font-weight:600; cursor:pointer; text-decoration:underline;}
+  .scan-options{display:grid; grid-template-columns:1fr 1fr; gap:.5rem .8rem; max-width:340px; margin:.9rem auto 0;}
+  .scan-opt{display:flex; align-items:center; justify-content:space-between; gap:.5rem; font-size:.8rem; color:var(--ink-soft);}
+  .scan-opt select{width:auto; min-width:0; padding:.35rem .5rem; font-size:.8rem;}
+  .unrec-list{display:flex; flex-direction:column; gap:.6rem; max-height:55vh; overflow:auto;}
+  .unrec-row{display:flex; align-items:center; gap:.6rem;}
+  .unrec-row img{width:56px; height:78px; object-fit:cover; border-radius:5px; flex-shrink:0; background:var(--surface-2);}
   .divider-text{display:flex; align-items:center; gap:.7rem; margin:1.3rem 0 .9rem; color:var(--ink-faint); font-size:.72rem; text-transform:uppercase; letter-spacing:.06em;}
   .divider-text::before, .divider-text::after{content:''; flex:1; height:1px; background:var(--line);}
   .scan-result{display:flex; gap:.8rem; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-m); padding:.8rem; margin-top:.9rem;}
@@ -1584,19 +1608,27 @@ window.runSplash = function(el, opts){
   </section>
 
   <section class="tab-panel" data-tab="scan" hidden>
-    <div class="panel-head"><h2>Escanear carta</h2></div>
-    <p class="section-note">Lee el nombre impreso en la carta con la cámara (reconocimiento de texto) y la añade directamente a «Todas las escaneadas» con su edición más reciente. Sigue escaneando cartas sin parar; revisa y corrige la edición, el foil o la cantidad de cada una antes de pasarlas todas a tu colección.</p>
+    <div class="panel-head"><h2>Escanear cartas</h2></div>
+    <p class="section-note">Pon la carta delante de la cámara: la app la reconoce por su imagen, con su edición exacta, y la añade sola a «Todas las escaneadas». Cambia de carta y sigue; para otra copia de la misma, quítala un momento o pulsa +1. También puedes subir fotos de varias cartas de golpe.</p>
+    <div id="scanDbStatus" class="scan-db"></div>
     <div class="scan-frame" id="scanFrame">
       <div class="scan-placeholder" id="scanPlaceholder"></div>
       <video id="scanVideo" playsinline muted hidden></video>
       <div class="scan-guide" id="scanGuide" hidden></div>
+      <div class="scan-card-guide" id="scanCardGuide" hidden></div>
+      <canvas id="scanOverlay"></canvas>
+      <div class="scan-hud" id="scanHud" hidden></div>
+      <button type="button" class="scan-torch" id="scanTorchBtn" hidden aria-label="Luz" title="Luz"></button>
     </div>
     <canvas id="scanCanvas"></canvas>
-    <div class="btn-row" style="justify-content:center;">
+    <div class="btn-row" style="justify-content:center; flex-wrap:wrap;">
       <button class="btn btn-primary" id="startCameraBtn"></button>
       <button class="btn btn-secondary" id="captureBtn" hidden></button>
       <button class="btn btn-ghost" id="stopCameraBtn" hidden>Apagar cámara</button>
+      <button class="btn btn-secondary" id="scanPhotosBtn" disabled></button>
+      <input type="file" id="scanPhotosInput" accept="image/*" multiple hidden>
     </div>
+    <div class="scan-options" id="scanOptions"></div>
     <div class="divider-text">o escribe el nombre</div>
     <div class="field">
       <label for="manualScanInput">Nombre de la carta</label>
@@ -1800,6 +1832,7 @@ const ICONS = {
   minus:'<line x1="5" y1="12" x2="19" y2="12"/>',
   trash:'<polyline points="3 6 5 6 21 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12z"/>',
   check:'<polyline points="20 6 9 17 4 12"/>',
+  flash:'<polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/>',
   x:'<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   chevron:'<polyline points="9 18 15 12 9 6"/>',
   back:'<polyline points="15 18 9 12 15 6"/>',
@@ -4373,7 +4406,401 @@ function openEditCardModal(id){
   openAddDetailsModal(pseudoCard, item);
 }
 
-/* ---------- Scan tab ---------- */
+/*HUELLAS-CORE-START*/
+/* Visual card fingerprints ("huellas"), shared word for word by the app and by the GitHub task that
+   builds the database (it copies this block out of index.html, so both always compute the same thing).
+   An image is {data: RGBA bytes, width, height}. A card's fingerprint is 256 bits (8 × uint32) taken from the
+   top 72 % of the card (name, art, type line, set symbol — the rules text, which changes with the language,
+   is left out): the lowest-frequency DCT coefficients of 32×32 thumbnails — 160 bits of brightness, 48 of
+   blue-yellow and 48 of red-green — each above or below its median. The same picture gives nearly the same
+   bits whatever the light, size or camera. Matching = fewest differing bits (Hamming distance).
+   Changing anything here changes the fingerprints: bump VERSION so the GitHub task rebuilds them all. */
+function hcFactory(){
+  var N = 32, BITS = 256, CARD_AR = 63 / 88;
+  var ORDER = [];
+  for(var s = 1; ORDER.length < BITS; s++) for(var u = 0; u <= s && ORDER.length < BITS; u++){ var v = s - u; if(u < N && v < N) ORDER.push(u * N + v); }
+  var COS = new Float64Array(N * N);
+  for(var k = 0; k < N; k++) for(var x = 0; x < N; x++) COS[k * N + x] = Math.cos((2 * x + 1) * k * Math.PI / (2 * N));
+  function pc(x){ x = x - ((x >>> 1) & 0x55555555); x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24; }
+  var VERSION = 1, Y1 = 0.72, CHROMA = 48;
+  /* 32×32 averages of one channel (0 grey, 1 blue-yellow, 2 red-green) over the card, a little of the edge left out */
+  function thumb(img, chan){
+    var w = img.width, h = img.height, d = img.data;
+    var x0 = w * 0.04, x1 = w * 0.96, y0 = h * 0.03, y1 = h * Y1, cw = (x1 - x0) / N, ch = (y1 - y0) / N;
+    var sum = new Float64Array(N * N), cnt = new Float64Array(N * N);
+    var ys = Math.max(0, Math.floor(y0)), ye = Math.min(h, Math.ceil(y1)), xs = Math.max(0, Math.floor(x0)), xe = Math.min(w, Math.ceil(x1));
+    for(var y = ys; y < ye; y++){
+      var cy = Math.floor((y + 0.5 - y0) / ch); if(cy < 0 || cy >= N) continue;
+      for(var x = xs; x < xe; x++){
+        var cx = Math.floor((x + 0.5 - x0) / cw); if(cx < 0 || cx >= N) continue;
+        var p = (y * w + x) * 4, c = cy * N + cx, r = d[p], g = d[p + 1], b = d[p + 2];
+        sum[c] += chan === 1 ? b - (r + g) / 2 : chan === 2 ? r - g : 0.299 * r + 0.587 * g + 0.114 * b; cnt[c]++;
+      }
+    }
+    for(var i = 0; i < N * N; i++) sum[i] = cnt[i] ? sum[i] / cnt[i] : 0;
+    return sum;
+  }
+  /* the n lowest-frequency DCT coefficients of a 32×32 channel, as bits above/below their median */
+  function bits(t, n, out, at){
+    var tmp = new Float64Array(N * N), dct = new Float64Array(N * N);
+    for(var y = 0; y < N; y++) for(var u = 0; u < N; u++){ var a = 0; for(var x = 0; x < N; x++) a += t[y * N + x] * COS[u * N + x]; tmp[y * N + u] = a; }
+    for(var u2 = 0; u2 < N; u2++) for(var v = 0; v < N; v++){ var b = 0; for(var y2 = 0; y2 < N; y2++) b += tmp[y2 * N + u2] * COS[v * N + y2]; dct[v * N + u2] = b; }
+    var co = new Float64Array(n); for(var i = 0; i < n; i++) co[i] = dct[ORDER[i]];
+    var med = Array.prototype.slice.call(co).sort(function(a, b){ return a - b; })[n >> 1];
+    for(var j = 0; j < n; j++) if(co[j] > med){ var k = at + j; out[k >> 5] |= (1 << (k & 31)) >>> 0; }
+  }
+  function hash(img){
+    var hsh = new Uint32Array(BITS / 32), nc = CHROMA, ng = BITS - 2 * nc;
+    // grey bits first (the lowest frequencies lead, the quick first pass of search() reads them)
+    bits(thumb(img, 0), ng, hsh, 0);
+    if(nc){ bits(thumb(img, 1), nc, hsh, ng); bits(thumb(img, 2), nc, hsh, ng + nc); }
+    return hsh;
+  }
+  function dist(a, ai, b){ var s = 0; for(var k = 0; k < 8; k++) s += pc(a[ai + k] ^ b[k]); return s; }
+  /* db: Uint32Array of n×8 words → the k closest [{i, d}], via a quick first pass on the lowest 64 bits */
+  function search(db, h, k, pre){
+    var n = db.length >> 3, d64 = new Uint8Array(n), hist = new Uint32Array(65), h0 = h[0], h1 = h[1];
+    for(var i = 0; i < n; i++){ var dd = pc(db[i * 8] ^ h0) + pc(db[i * 8 + 1] ^ h1); d64[i] = dd; hist[dd]++; }
+    var want = pre || 800, thr = 0, acc = 0; while(thr < 64 && acc + hist[thr] < want){ acc += hist[thr]; thr++; }
+    var res = [];
+    for(var j = 0; j < n; j++) if(d64[j] <= thr) res.push({i: j, d: dist(db, j * 8, h)});
+    res.sort(function(a, b){ return a.d - b.d; });
+    return res.slice(0, k || 5);
+  }
+  /* ---- finding the card in a photo ---- */
+  function grey(img, W){
+    var s = W / img.width, H = Math.round(img.height * s), g = new Float32Array(W * H), c = new Float32Array(W * H), d = img.data, iw = img.width;
+    var sx = img.width / W, sy = img.height / H;
+    for(var y = 0; y < img.height; y++){ var gy = Math.min(H - 1, Math.floor(y / sy)); for(var x = 0; x < iw; x++){ var gx = Math.min(W - 1, Math.floor(x / sx)), p = (y * iw + x) * 4, q = gy * W + gx; g[q] += 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; c[q]++; } }
+    for(var i = 0; i < g.length; i++) g[i] = c[i] ? g[i] / c[i] : 0;
+    return {g: g, W: W, H: H, s: s};
+  }
+  function gradients(G){
+    var W = G.W, H = G.H, g = G.g, ax = new Float32Array(W * H), ay = new Float32Array(W * H);
+    for(var y = 1; y < H - 1; y++) for(var x = 1; x < W - 1; x++){
+      var i = y * W + x;
+      ax[i] = Math.abs((g[i - W + 1] + 2 * g[i + 1] + g[i + W + 1]) - (g[i - W - 1] + 2 * g[i - 1] + g[i + W - 1]));
+      ay[i] = Math.abs((g[i + W - 1] + 2 * g[i + W] + g[i + W + 1]) - (g[i - W - 1] + 2 * g[i - W] + g[i - W + 1]));
+    }
+    // a little slack for a card that isn't perfectly straight: strongest of 5 neighbours across the edge
+    var mx = new Float32Array(W * H), my = new Float32Array(W * H);
+    for(var y2 = 0; y2 < H; y2++) for(var x2 = 0; x2 < W; x2++){
+      var j = y2 * W + x2;
+      mx[j] = Math.max(ax[j], x2 > 0 ? ax[j - 1] : 0, x2 < W - 1 ? ax[j + 1] : 0, x2 > 1 ? ax[j - 2] : 0, x2 < W - 2 ? ax[j + 2] : 0);
+      my[j] = Math.max(ay[j], y2 > 0 ? ay[j - W] : 0, y2 < H - 1 ? ay[j + W] : 0, y2 > 1 ? ay[j - 2 * W] : 0, y2 < H - 2 ? ay[j + 2 * W] : 0);
+    }
+    // running sums: along each row for horizontal edges, down each column for vertical ones
+    var R = new Float64Array(H * (W + 1)), C = new Float64Array(W * (H + 1));
+    for(var y3 = 0; y3 < H; y3++) for(var x3 = 0; x3 < W; x3++) R[y3 * (W + 1) + x3 + 1] = R[y3 * (W + 1) + x3] + my[y3 * W + x3];
+    for(var x4 = 0; x4 < W; x4++) for(var y4 = 0; y4 < H; y4++) C[x4 * (H + 1) + y4 + 1] = C[x4 * (H + 1) + y4] + mx[y4 * W + x4];
+    return {ax: ax, ay: ay, R: R, C: C, W: W, H: H};
+  }
+  function rectScore(E, x, y, w, h){
+    var W = E.W, H = E.H; if(x < 1 || y < 1 || x + w >= W - 1 || y + h >= H - 1) return 0;
+    var i0 = Math.round(x + w * 0.08), i1 = Math.round(x + w * 0.92), j0 = Math.round(y + h * 0.08), j1 = Math.round(y + h * 0.92);
+    var t = (E.R[y * (W + 1) + i1] - E.R[y * (W + 1) + i0]) / (i1 - i0);
+    var b = (E.R[(y + h) * (W + 1) + i1] - E.R[(y + h) * (W + 1) + i0]) / (i1 - i0);
+    var l = (E.C[x * (H + 1) + j1] - E.C[x * (H + 1) + j0]) / (j1 - j0);
+    var r = (E.C[(x + w) * (H + 1) + j1] - E.C[(x + w) * (H + 1) + j0]) / (j1 - j0);
+    return Math.sqrt(Math.sqrt(t * b * l * r));
+  }
+  /* straighten one side: strongest edge across it at several points, then a line through them */
+  /* out: 0 = the strongest edge near each point; ±1 = the outermost fairly strong one (sign = outward) */
+  function fitSide(E, pts, nx, ny, reach, out){
+    var a = E.ax, b = E.ay, W = E.W, H = E.H, got = [];
+    pts.forEach(function(p){
+      var vals = [], best = -1, bo = 0;
+      for(var o = -reach; o <= reach; o++){
+        var x = Math.round(p[0] + nx * o), y = Math.round(p[1] + ny * o);
+        var v = (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) ? 0 : nx ? a[y * W + x] : b[y * W + x];
+        vals.push(v); if(v > best){ best = v; bo = o; }
+      }
+      if(out && best > 0){ for(var k = 0; k < vals.length; k++){ var o2 = out > 0 ? reach - k : k - reach; var v2 = vals[o2 + reach]; if(v2 >= best * 0.2){ var isPeak = v2 >= (vals[o2 + reach - 1] || 0) && v2 >= (vals[o2 + reach + 1] || 0); if(isPeak){ bo = o2; break; } } } }
+      if(best > 0) got.push([p[0] + nx * bo, p[1] + ny * bo]);
+    });
+    if(got.length < 4) return null;
+    // least squares, then once more without the worst quarter
+    function fit(P){ var n = P.length, sx = 0, sy = 0, sxx = 0, sxy = 0; P.forEach(function(q){ var u = nx ? q[1] : q[0], v = nx ? q[0] : q[1]; sx += u; sy += v; sxx += u * u; sxy += u * v; }); var den = n * sxx - sx * sx; var m = den ? (n * sxy - sx * sy) / den : 0; return {m: m, c: (sy - m * sx) / n}; }
+    var L = fit(got);
+    var res = got.map(function(q){ var u = nx ? q[1] : q[0], v = nx ? q[0] : q[1]; return {q: q, e: Math.abs(v - (L.m * u + L.c))}; }).sort(function(p, q){ return p.e - q.e; });
+    L = fit(res.slice(0, Math.max(4, Math.ceil(res.length * 0.75))).map(function(z){ return z.q; }));
+    return {vertical: !!nx, m: L.m, c: L.c};
+  }
+  function meet(h, v){ // h: y = m x + c ; v: x = m y + c
+    var y = (h.m * v.c + h.c) / (1 - h.m * v.m); return [v.m * y + v.c, y];
+  }
+  /* up to `max` likely card outlines, best first: [{q: [x,y]×4 (top-left, top-right, bottom-right, bottom-left), score}] */
+  function detect(img, max){
+    var G = grey(img, 200), E = gradients(G), W = G.W, H = G.H, cands = [];
+    var hMax = Math.min(H - 3, Math.floor((W - 3) / CARD_AR)), hMin = Math.round(Math.min(H, W / CARD_AR) * 0.3);
+    var top = 0;
+    [0.975, 1, 1.025].forEach(function(arf){
+      for(var h = hMin; h <= hMax; h += 2){
+        var w = Math.round(h * CARD_AR * arf);
+        for(var y = 1; y + h < H - 1; y += 2) for(var x = 1; x + w < W - 1; x += 2){
+          var sc = rectScore(E, x, y, w, h); if(sc > top * 0.45){ cands.push([sc, x, y, w, h]); if(sc > top) top = sc; }
+        }
+      }
+    });
+    cands.sort(function(a, b){ return b[0] - a[0]; });
+    var keep = [];
+    for(var i = 0; i < cands.length && keep.length < (max || 3) * 3; i++){
+      var c = cands[i], dup = keep.some(function(k){ return Math.abs(k[1] - c[1]) < k[3] * 0.06 && Math.abs(k[2] - c[2]) < k[4] * 0.06 && Math.abs(k[4] - c[4]) < k[4] * 0.06; });
+      if(!dup) keep.push(c);
+    }
+    // fine-tune size, place and width a little around each one
+    keep = keep.map(function(k){
+      var best = k;
+      for(var dh = -2; dh <= 2; dh++) for(var ar = 0.97; ar <= 1.031; ar += 0.015){
+        var h = k[4] + dh, w = Math.round(h * CARD_AR * ar);
+        for(var dy = -2; dy <= 2; dy++) for(var dx = -2; dx <= 2; dx++){
+          var sc = rectScore(E, k[1] + dx, k[2] + dy, w, h); if(sc > best[0]) best = [sc, k[1] + dx, k[2] + dy, w, h];
+        }
+      }
+      return best;
+    }).sort(function(a, b){ return b[0] - a[0]; }).slice(0, max || 3);
+    var res = [];
+    keep.forEach(function(k, ki){
+      var x = k[1], y = k[2], w = k[3], h = k[4], reach = Math.max(4, Math.round(h * 0.06)), n = 16, top = [], bot = [], lef = [], rig = [];
+      var rect = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+      for(var i = 0; i < n; i++){ var f = 0.1 + 0.8 * i / (n - 1); top.push([x + w * f, y]); bot.push([x + w * f, y + h]); lef.push([x, y + h * f]); rig.push([x + w, y + h * f]); }
+      var seen = [];
+      [0, 1].forEach(function(outer){
+        var T = fitSide(E, top, 0, 1, reach, outer ? -1 : 0), B = fitSide(E, bot, 0, 1, reach, outer ? 1 : 0), L = fitSide(E, lef, 1, 0, reach, outer ? -1 : 0), R = fitSide(E, rig, 1, 0, reach, outer ? 1 : 0);
+        if(!(T && B && L && R)) return;
+        var q = [meet(T, L), meet(T, R), meet(B, R), meet(B, L)];
+        var ok = q.every(function(p){ return isFinite(p[0]) && isFinite(p[1]); }) && Math.abs((q[3][1] - q[0][1]) - h) < h * 0.15 && Math.abs((q[1][0] - q[0][0]) - w) < w * 0.15;
+        if(ok && !seen.some(function(z){ return z.every(function(p, j){ return Math.abs(p[0] - q[j][0]) + Math.abs(p[1] - q[j][1]) < 2; }); })){ seen.push(q); res.push({q: q, score: k[0], rank: ki, kind: outer ? 'outer' : 'fit'}); }
+      });
+      res.push({q: rect, score: k[0], rank: ki, kind: 'rect'});
+    });
+    return res.map(function(r){ r.q = r.q.map(function(p){ return [p[0] / G.s, p[1] / G.s]; }); return r; });
+  }
+  /* the card inside quad q, straightened into a W×H picture (perspective-correct, bilinear) */
+  function warp(img, q, W, H){
+    var x0 = q[0][0], y0 = q[0][1], x1 = q[1][0], y1 = q[1][1], x2 = q[2][0], y2 = q[2][1], x3 = q[3][0], y3 = q[3][1];
+    var dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+    var den = dx1 * dy2 - dx2 * dy1, g = den ? (sx * dy2 - dx2 * sy) / den : 0, hh = den ? (dx1 * sy - sx * dy1) / den : 0;
+    var a = x1 - x0 + g * x1, b = x3 - x0 + hh * x3, c = x0, d = y1 - y0 + g * y1, e = y3 - y0 + hh * y3, f = y0;
+    var out = new Uint8ClampedArray(W * H * 4), src = img.data, iw = img.width, ih = img.height;
+    for(var j = 0; j < H; j++){ var v = (j + 0.5) / H; for(var i = 0; i < W; i++){
+      var u = (i + 0.5) / W, z = g * u + hh * v + 1, X = (a * u + b * v + c) / z - 0.5, Y = (d * u + e * v + f) / z - 0.5;
+      var xi = Math.floor(X), yi = Math.floor(Y), fx = X - xi, fy = Y - yi, o = (j * W + i) * 4;
+      if(xi < 0){ xi = 0; fx = 0; } if(yi < 0){ yi = 0; fy = 0; } if(xi >= iw - 1){ xi = iw - 2; fx = 1; } if(yi >= ih - 1){ yi = ih - 2; fy = 1; }
+      var p00 = (yi * iw + xi) * 4, p10 = p00 + 4, p01 = p00 + iw * 4, p11 = p01 + 4;
+      for(var ch = 0; ch < 3; ch++) out[o + ch] = (src[p00 + ch] * (1 - fx) + src[p10 + ch] * fx) * (1 - fy) + (src[p01 + ch] * (1 - fx) + src[p11 + ch] * fx) * fy;
+      out[o + 3] = 255;
+    } }
+    return {data: out, width: W, height: H};
+  }
+  /* quad moved (dx, dy, in card heights), turned (rad) and stretched along its own sides (sx, sy) */
+  function moveQuad(q, m){
+    var cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    var hgt = (Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) + Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) / 2;
+    var ang = Math.atan2((q[1][1] - q[0][1]) + (q[2][1] - q[3][1]), (q[1][0] - q[0][0]) + (q[2][0] - q[3][0]));
+    var ca = Math.cos(ang), sa = Math.sin(ang), cr = Math.cos(m.r || 0), sr = Math.sin(m.r || 0);
+    return q.map(function(p){
+      var x = p[0] - cx, y = p[1] - cy, u = x * ca + y * sa, v = -x * sa + y * ca;
+      u *= m.sx || 1; v *= m.sy || 1;
+      x = u * ca - v * sa; y = u * sa + v * ca;
+      return [cx + x * cr - y * sr + (m.dx || 0) * hgt, cy + x * sr + y * cr + (m.dy || 0) * hgt];
+    });
+  }
+  function cut(img, q){ return hash(warp(img, q, 104, 146)); }
+  /* nudge the outline until the picture inside looks most like one of the likely cards */
+  function refine(img, q, db, ids, m0){
+    function score(m){ var h = cut(img, moveQuad(q, m)), b = 999; for(var i = 0; i < ids.length; i++){ var d = dist(db, ids[i] * 8, h); if(d < b) b = d; } return b; }
+    var m = {dx: m0.dx || 0, dy: m0.dy || 0, sx: m0.sx || 1, sy: m0.sy || 1, r: m0.r || 0}, best = score(m), evals = 1;
+    var steps = [[0.016, 0.02, 0.01], [0.007, 0.009, 0.004]];
+    steps.forEach(function(st){
+      var moved = true, rounds = 0;
+      while(moved && rounds++ < 3){
+        moved = false;
+        [['dx', st[0]], ['dy', st[0]], ['sx', st[1]], ['sy', st[1]], ['r', st[2]]].forEach(function(k){
+          [1, -1].forEach(function(sg){
+            if(moved === k[0]) return;
+            var t = {dx: m.dx, dy: m.dy, sx: m.sx, sy: m.sy, r: m.r}; t[k[0]] += sg * k[1];
+            var sc = score(t); evals++;
+            if(sc < best){ best = sc; m = t; moved = k[0]; }
+          });
+          if(moved === k[0]) moved = true;
+        });
+      }
+    });
+    return {m: m, d: best, evals: evals};
+  }
+  /* photo → best matches [{i, d}], closest first. opts.extraQuads: outlines to try as well (the on-screen
+     guide, the outline that worked on the previous video frame) */
+  function identify(img, db, opts){
+    opts = opts || {};
+    // fast path: the card is still where it was on the last frame (or sits in the on-screen guide)
+    var fastQ = (opts.extraQuads || []).slice(0, opts.fast || 0);
+    for(var fi = 0; fi < fastQ.length; fi++){ var fr = search(db, cut(img, fastQ[fi]), opts.k || 8); if(fr.length && fr[0].d <= 20) return {list: fr, q: fastQ[fi], qi: -1, fast: true}; }
+    var quads = (opts.extraQuads || []).concat(detect(img, opts.cands || 3).map(function(c){ return c.q; })).slice(0, opts.maxQuads || 8);
+    // a black border lost against a dark background: the card is that much bigger than its inner edge
+    var starts = [{}, {sx: 1.09, sy: 1.066}];
+    var tries = [];
+    quads.forEach(function(q, qi){ starts.forEach(function(m){ var r = search(db, cut(img, moveQuad(q, m)), 8); if(r.length) tries.push({q: q, m: m, list: r, qi: qi}); }); });
+    if(!tries.length) return null;
+    tries.sort(function(a, b){ return a.list[0].d - b.list[0].d; });
+    var ids = [], seen = {};
+    tries.slice(0, 4).forEach(function(t){ t.list.forEach(function(x){ if(!seen[x.i]){ seen[x.i] = 1; ids.push(x.i); } }); });
+    var best = null;
+    // the most promising outline first; a second one only if that didn't settle it
+    tries.slice(0, opts.refine == null ? 2 : opts.refine).forEach(function(t, n){
+      if(n && best && best.d <= 24) return;
+      var r = refine(img, t.q, db, ids, t.m);
+      if(!best || r.d < best.d) best = {d: r.d, q: moveQuad(t.q, r.m), qi: t.qi};
+    });
+    if(!best) best = {q: moveQuad(tries[0].q, tries[0].m), qi: tries[0].qi};
+    return {list: search(db, cut(img, best.q), opts.k || 8), q: best.q, qi: best.qi};
+  }
+  return {VERSION: VERSION, hash: hash, search: search, dist: dist, detect: detect, warp: warp, moveQuad: moveQuad, identify: identify, BITS: BITS, CARD_AR: CARD_AR};
+}
+var HC = hcFactory();
+/*HUELLAS-CORE-END*/
+/* ---------- Scan tab ----------
+   Recognition by picture, like ManaBox: every few frames the camera image goes to a worker that finds the
+   card's outline, straightens it and compares its visual fingerprint with the fingerprints of every card on
+   Scryfall (huellas/, built each week by the GitHub task in .github/workflows/huellas.yml and downloaded once,
+   ~4 MB, kept on the device). A card that matches on two frames in a row (one if it's a very close match) goes
+   straight into «Todas las escaneadas» with its exact edition; then it waits for that card to leave before
+   taking another. Photos can be recognised in a batch the same way. Until the fingerprints are available
+   (task not set up yet, no connection the first time) the camera reads the name with OCR as before. */
+const HUELLAS_URL = './huellas/';
+const SCAN_ACCEPT = 44;   // differing bits (of 256) for a match at all
+const SCAN_STRONG = 26;   // …for a match good enough on a single frame
+const SCAN_MARGIN = 8;    // the best other card must be at least this much further away
+const scanDB = {status: 'idle', ready: false, meta: null, names: null, sets: null, rows: null, pct: 0, worker: null, mainDb: null, checkedAt: 0, loading: null};
+const SCAN = {running: false, busy: false, cand: null, candCount: 0, locked: null, lockMiss: 0, lastQuad: null, lastQuadAt: 0, cardCache: new Map(), reqId: 0, pending: new Map(), audio: null, timer: null, torch: false};
+
+/* fingerprints on the device: their own little database, apart from the collection's */
+function hdbOpen(){
+  return new Promise(function(res, rej){
+    const r = indexedDB.open('terretaHuellas', 1);
+    r.onupgradeneeded = function(){ r.result.createObjectStore('kv'); };
+    r.onsuccess = function(){ res(r.result); }; r.onerror = function(){ rej(r.error); };
+  });
+}
+async function hdbGet(key){
+  try{ const db = await hdbOpen(); return await new Promise(function(res){ const q = db.transaction('kv').objectStore('kv').get(key); q.onsuccess = function(){ res(q.result); }; q.onerror = function(){ res(null); }; }); }catch(e){ return null; }
+}
+async function hdbPut(key, val){
+  try{ const db = await hdbOpen(); await new Promise(function(res, rej){ const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(val, key); t.oncomplete = res; t.onerror = function(){ rej(t.error); }; }); return true; }catch(e){ return false; }
+}
+/* the worker runs the same fingerprint code (hcFactory) so the camera never stutters */
+function scanWorker(){
+  if(scanDB.worker !== null) return scanDB.worker;
+  try{
+    const src = 'var HC = (' + hcFactory.toString() + ')();\nvar db = null;\n' +
+      'onmessage = function(e){ var m = e.data;\n' +
+      '  if(m.type === "db"){ db = new Uint32Array(m.buf); postMessage({type: "db"}); return; }\n' +
+      '  if(m.type === "id"){ var t = Date.now(), r = null; try{ r = db ? HC.identify({data: new Uint8ClampedArray(m.buf), width: m.w, height: m.h}, db, {extraQuads: m.extra || [], fast: m.fast || 0}) : null; }catch(err){}\n' +
+      '    postMessage({type: "id", id: m.id, list: r ? r.list : [], q: r ? r.q : null, ms: Date.now() - t}); }\n' +
+      '};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], {type: 'text/javascript'})));
+    w.onmessage = function(e){ const m = e.data; if(m.type === 'id'){ const p = SCAN.pending.get(m.id); if(p){ SCAN.pending.delete(m.id); p(m); } } };
+    w.onerror = function(){ scanDB.worker = false; SCAN.pending.forEach(function(p){ p({list: [], q: null}); }); SCAN.pending.clear(); };
+    scanDB.worker = w;
+  }catch(e){ scanDB.worker = false; }
+  return scanDB.worker;
+}
+/* image {data, width, height} → {list: [{i, d}], q} (in the worker when there is one) */
+function scanIdentify(img, extra, fast){
+  const w = scanWorker();
+  if(!w){
+    const r = scanDB.mainDb ? HC.identify(img, scanDB.mainDb, {extraQuads: extra || [], fast: fast || 0}) : null;
+    return Promise.resolve({list: r ? r.list : [], q: r ? r.q : null});
+  }
+  return new Promise(function(res){
+    const id = ++SCAN.reqId; SCAN.pending.set(id, res);
+    const buf = img.data.buffer;
+    w.postMessage({type: 'id', id: id, buf: buf, w: img.width, h: img.height, extra: extra || [], fast: fast || 0}, [buf]);
+  });
+}
+function setScanDb(rec){
+  const idx = typeof rec.idx === 'string' ? JSON.parse(rec.idx) : rec.idx;
+  scanDB.meta = rec.meta; scanDB.names = idx.nombres; scanDB.sets = idx.sets; scanDB.rows = idx.c;
+  const w = scanWorker(), copy = rec.bin.slice(0);
+  if(w) w.postMessage({type: 'db', buf: copy}, [copy]); else scanDB.mainDb = new Uint32Array(copy);
+  scanDB.ready = true; scanDB.status = 'ready';
+  renderScanDbStatus();
+  if(SCAN.stream) applyScanMode();
+}
+function scanEntry(i){
+  const r = scanDB.rows[i]; if(!r) return null;
+  return {i: i, set: scanDB.sets[r[0]], cn: r[1], name: scanDB.names[r[2]], face: r[3]};
+}
+async function fetchWithProgress(url, total, onPct){
+  const r = await fetch(url, {cache: 'no-store'});
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  if(!r.body || !r.body.getReader) return r.arrayBuffer();
+  const reader = r.body.getReader(), parts = []; let got = 0;
+  for(;;){ const c = await reader.read(); if(c.done) break; parts.push(c.value); got += c.value.length; if(onPct) onPct(Math.min(1, got / (total || got))); }
+  const out = new Uint8Array(got); let o = 0; parts.forEach(function(p){ out.set(p, o); o += p.length; });
+  return out.buffer;
+}
+/* stored copy first, then (at most twice a day, or when asked) a newer one from the web */
+function ensureScanDB(force){
+  if(scanDB.loading) return scanDB.loading;
+  scanDB.loading = (async function(){
+    if(!scanDB.ready){
+      scanDB.status = 'local'; renderScanDbStatus();
+      const rec = await hdbGet('db');
+      if(rec && rec.meta && rec.meta.hv === HC.VERSION && rec.bin) setScanDb(rec);
+    }
+    try{ scanDB.checkedAt = +localStorage.getItem('terretaHuellasCheck') || 0; }catch(e){}
+    if(!(force || !scanDB.ready || Date.now() - scanDB.checkedAt > 12 * 3600e3)) return;
+    let meta = null;
+    try{
+      const r = await fetch(HUELLAS_URL + 'meta.json', {cache: 'no-store'});
+      if(r.status === 404){ if(!scanDB.ready) scanDB.status = 'missing'; return; }
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      meta = await r.json();
+    }catch(e){ if(!scanDB.ready) scanDB.status = 'offline'; return; }
+    try{ scanDB.checkedAt = Date.now(); localStorage.setItem('terretaHuellasCheck', String(scanDB.checkedAt)); }catch(e){}
+    if(meta.hv !== HC.VERSION){ if(!scanDB.ready) scanDB.status = 'version'; return; }
+    if(scanDB.meta && scanDB.meta.id === meta.id) return;
+    try{
+      scanDB.status = 'download'; scanDB.pct = 0; renderScanDbStatus();
+      const binBytes = meta.n * 32, idxBytes = Math.max(1, (meta.bytes || binBytes) - binBytes);
+      const bin = await fetchWithProgress(HUELLAS_URL + 'huellas.bin?v=' + meta.id, binBytes, function(f){ scanDB.pct = f * 0.7; renderScanDbStatus(); });
+      const idxBuf = await fetchWithProgress(HUELLAS_URL + 'indice.json?v=' + meta.id, idxBytes, function(f){ scanDB.pct = 0.7 + f * 0.3; renderScanDbStatus(); });
+      const idx = new TextDecoder().decode(idxBuf);
+      if(bin.byteLength !== meta.n * 32) throw new Error('archivo incompleto');
+      const rec = {meta: meta, bin: bin, idx: idx};
+      await hdbPut('db', rec);
+      setScanDb(rec);
+    }catch(e){ if(!scanDB.ready) scanDB.status = 'offline'; }
+  })().then(function(){ renderScanDbStatus(); }, function(){ renderScanDbStatus(); });
+  scanDB.loading.then(function(){ scanDB.loading = null; });
+  return scanDB.loading;
+}
+function renderScanDbStatus(){
+  const el = document.getElementById('scanDbStatus'); if(!el) return;
+  const s = scanDB.status, m = scanDB.meta;
+  let html = '', cls = 'scan-db';
+  if(scanDB.ready && s !== 'download'){
+    cls += ' ok';
+    html = icon('check', 14) + '<span>Reconocimiento por imagen · ' + (m ? m.n.toLocaleString('es-ES') + ' cartas' : '') + (m && m.fecha ? ' · ' + scanDate(m.fecha) : '') + '</span>';
+  } else if(s === 'download'){
+    html = '<span>Descargando huellas de las cartas… ' + Math.round(scanDB.pct * 100) + ' %</span><div class="scan-db-bar"><i style="transform:scaleX(' + scanDB.pct.toFixed(3) + ')"></i></div>';
+  } else if(s === 'local' || s === 'idle'){
+    html = '<span>Preparando el reconocimiento por imagen…</span>';
+  } else {
+    cls += ' warn';
+    const why = s === 'missing' ? 'Tu web aún no tiene las huellas de las cartas (falta activar la tarea «Huellas visuales» en GitHub).'
+      : s === 'version' ? 'Las huellas de tu web son de una versión anterior; GitHub las regenera solo en unos minutos.'
+      : 'Sin conexión: no se han podido descargar las huellas de las cartas.';
+    html = icon('info', 14) + '<span>' + why + ' Mientras tanto, la cámara lee el nombre impreso. <button type="button" class="scan-link" id="scanDbRetry">Reintentar</button></span>';
+  }
+  el.className = cls; el.innerHTML = html;
+  const rb = document.getElementById('scanDbRetry'); if(rb) rb.onclick = function(){ ensureScanDB(true); };
+  const pb = document.getElementById('scanPhotosBtn'); if(pb) pb.disabled = !scanDB.ready;
+}
+function scanDate(iso){ try{ return new Date(iso + 'T12:00:00').toLocaleDateString('es-ES', {day: 'numeric', month: 'short'}); }catch(e){ return iso; } }
+
+/* ---- OCR (fallback while there are no fingerprints) ---- */
 let tesseractLoaded = false;
 function loadTesseract(){
   if(tesseractLoaded) return Promise.resolve();
@@ -4385,41 +4812,187 @@ function loadTesseract(){
     document.head.appendChild(s);
   });
 }
+function scanVisual(){ return scanDB.ready; }
 function renderScanPlaceholder(){
   const supported = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   document.getElementById('scanPlaceholder').innerHTML = supported
-    ? icon('camera',34)+'<div>Activa la cámara para escanear una carta</div>'
-    : icon('cameraOff',34)+'<div>Tu navegador no permite usar la cámara aquí.<br>Escribe el nombre más abajo.</div>';
+    ? icon('camera',34)+'<div>Activa la cámara y pon la carta delante.<br>Se añade sola en cuanto la reconoce.</div>'
+    : icon('cameraOff',34)+'<div>Tu navegador no permite usar la cámara aquí.<br>Sube fotos o escribe el nombre más abajo.</div>';
   document.getElementById('startCameraBtn').innerHTML = icon('camera',16)+' Activar cámara';
   document.getElementById('startCameraBtn').hidden = !supported;
   document.getElementById('captureBtn').innerHTML = icon('search',16)+' Capturar y leer';
+  document.getElementById('scanPhotosBtn').innerHTML = icon('image',16)+' Subir fotos';
+  document.getElementById('scanTorchBtn').innerHTML = icon('flash',16);
+  renderScanOptions();
+}
+function renderScanOptions(){
+  const sc = scanSettings();
+  const el = document.getElementById('scanOptions'); if(!el) return;
+  el.innerHTML =
+    '<label class="scan-opt"><span>Idioma</span><select id="scanLangSel" class="text-input">' +
+      '<option value="AUTO"' + (sc.lang === 'AUTO' ? ' selected' : '') + '>Auto</option>' +
+      LANGS.map(function(l){ return '<option value="' + l + '"' + (sc.lang === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></label>' +
+    '<label class="scan-opt"><span>Estado</span><select id="scanCondSel" class="text-input">' +
+      Object.keys(CONDITION_NAMES).map(function(c){ return '<option value="' + c + '"' + (sc.cond === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
+    '<label class="scan-opt scan-opt-sw"><span>Foil</span><label class="switch" aria-label="Foil"><input type="checkbox" id="scanFoilChk"' + (sc.foil ? ' checked' : '') + '><span class="track"></span><span class="thumb"></span></label></label>' +
+    '<label class="scan-opt scan-opt-sw"><span>Sonido</span><label class="switch" aria-label="Sonido"><input type="checkbox" id="scanSoundChk"' + (sc.sound ? ' checked' : '') + '><span class="track"></span><span class="thumb"></span></label></label>';
+  const save = function(){ state.settings.scan = {lang: document.getElementById('scanLangSel').value, cond: document.getElementById('scanCondSel').value, foil: document.getElementById('scanFoilChk').checked, sound: document.getElementById('scanSoundChk').checked}; saveSettings(); };
+  ['scanLangSel', 'scanCondSel', 'scanFoilChk', 'scanSoundChk'].forEach(function(id){ document.getElementById(id).addEventListener('change', save); });
+}
+function scanSettings(){ return Object.assign({lang: 'AUTO', cond: 'NM', foil: false, sound: true}, state.settings.scan || {}); }
+function applyScanMode(){
+  if(!SCAN.stream) return;
+  const vis = scanVisual();
+  document.getElementById('scanGuide').hidden = vis;
+  document.getElementById('scanCardGuide').hidden = !vis;
+  document.getElementById('captureBtn').hidden = vis;
+  document.getElementById('scanHud').hidden = !vis;
+  if(vis && !SCAN.running){ SCAN.running = true; SCAN.cand = null; SCAN.locked = null; scanHud('Buscando carta…'); scanLoop(); }
 }
 async function startCamera(){
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}, audio:false});
-    state.scanStream = stream;
+    const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 1280}}, audio: false});
+    state.scanStream = stream; SCAN.stream = stream;
     const video = document.getElementById('scanVideo');
     video.srcObject = stream;
     await video.play();
     document.getElementById('scanPlaceholder').hidden = true;
     video.hidden = false;
-    document.getElementById('scanGuide').hidden = false;
     document.getElementById('startCameraBtn').hidden = true;
-    document.getElementById('captureBtn').hidden = false;
     document.getElementById('stopCameraBtn').hidden = false;
+    const track = stream.getVideoTracks()[0], caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    document.getElementById('scanTorchBtn').hidden = !caps.torch;
+    try{ if(!SCAN.audio && (window.AudioContext || window.webkitAudioContext)) SCAN.audio = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){}
+    document.getElementById('captureBtn').hidden = false;
+    document.getElementById('scanGuide').hidden = false;
+    applyScanMode();
   }catch(err){
     toast('No se pudo activar la cámara: '+(err.message||'permiso denegado'));
   }
 }
 function stopCamera(){
+  SCAN.running = false; clearTimeout(SCAN.timer);
   if(state.scanStream){ state.scanStream.getTracks().forEach(function(t){ t.stop(); }); state.scanStream = null; }
+  SCAN.stream = null; SCAN.torch = false;
   const video = document.getElementById('scanVideo');
   video.pause(); video.srcObject = null; video.hidden = true;
-  document.getElementById('scanGuide').hidden = true;
+  ['scanGuide', 'scanCardGuide', 'captureBtn', 'stopCameraBtn', 'scanHud', 'scanTorchBtn'].forEach(function(id){ document.getElementById(id).hidden = true; });
   document.getElementById('scanPlaceholder').hidden = false;
   document.getElementById('startCameraBtn').hidden = false;
-  document.getElementById('captureBtn').hidden = true;
-  document.getElementById('stopCameraBtn').hidden = true;
+  const ov = document.getElementById('scanOverlay'); ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
+}
+async function toggleTorch(){
+  const track = SCAN.stream && SCAN.stream.getVideoTracks()[0]; if(!track) return;
+  try{ SCAN.torch = !SCAN.torch; await track.applyConstraints({advanced: [{torch: SCAN.torch}]}); document.getElementById('scanTorchBtn').classList.toggle('on', SCAN.torch); }catch(e){ toast('No se pudo encender la luz.'); }
+}
+/* the part of the video that's visible in the frame (object-fit: cover), at most 480 px wide */
+function grabFrame(){
+  const video = document.getElementById('scanVideo'), frame = document.getElementById('scanFrame');
+  const vw = video.videoWidth, vh = video.videoHeight; if(!vw || !vh) return null;
+  const bw = frame.clientWidth, bh = frame.clientHeight, s = Math.max(bw / vw, bh / vh);
+  const visW = bw / s, visH = bh / s, sx = (vw - visW) / 2, sy = (vh - visH) / 2;
+  const cw = Math.min(480, Math.round(visW)), ch = Math.round(cw * visH / visW);
+  const c = document.getElementById('scanCanvas'); c.width = cw; c.height = ch;
+  const ctx = c.getContext('2d', {willReadFrequently: true});
+  ctx.drawImage(video, sx, sy, visW, visH, 0, 0, cw, ch);
+  return ctx.getImageData(0, 0, cw, ch);
+}
+function guideQuad(img){
+  const g = document.getElementById('scanCardGuide'), f = document.getElementById('scanFrame');
+  const gr = g.getBoundingClientRect(), fr = f.getBoundingClientRect(); if(!fr.width) return null;
+  const k = img.width / fr.width, x0 = (gr.left - fr.left) * k, y0 = (gr.top - fr.top) * k, x1 = x0 + gr.width * k, y1 = y0 + gr.height * k;
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+}
+async function scanLoop(){
+  if(!SCAN.running) return;
+  if(document.hidden || SCAN.busy || state.tab !== 'scan'){ SCAN.timer = setTimeout(scanLoop, 400); return; }
+  const img = grabFrame();
+  if(!img){ SCAN.timer = setTimeout(scanLoop, 200); return; }
+  SCAN.busy = true;
+  const extra = [];
+  if(SCAN.lastQuad && Date.now() - SCAN.lastQuadAt < 3000) extra.push(SCAN.lastQuad);
+  const gq = guideQuad(img); if(gq) extra.push(gq);
+  const w = img.width, h = img.height;
+  let res = {list: [], q: null};
+  try{ res = await scanIdentify(img, extra, extra.length); }catch(e){}
+  SCAN.busy = false;
+  if(!SCAN.running) return;
+  const j = judgeScan(res.list);
+  drawScanOverlay(res.q, w, h, j);
+  if(j){ SCAN.lastQuad = res.q; SCAN.lastQuadAt = Date.now(); }
+  onScanFrame(j);
+  SCAN.timer = setTimeout(scanLoop, 60);
+}
+/* list of nearest fingerprints → the card (by name) if it's clearly that one; null otherwise */
+function judgeScan(list){
+  if(!list || !list.length) return null;
+  const best = list[0]; if(best.d > SCAN_ACCEPT) return null;
+  const e0 = scanEntry(best.i); if(!e0) return null;
+  const other = list.find(function(x){ const e = scanEntry(x.i); return e && e.name !== e0.name; });
+  if(other && other.d - best.d < SCAN_MARGIN) return null;
+  const same = list.filter(function(x){ const e = scanEntry(x.i); return e && e.name === e0.name && x.d <= best.d + 4; }).map(function(x){ return Object.assign(scanEntry(x.i), {d: x.d}); });
+  return {name: e0.name, d: best.d, entries: same, strong: best.d <= SCAN_STRONG};
+}
+/* same picture in several editions (reprints with identical art): keep the edition of the previous card */
+function pickScanEntry(j){
+  const last = state.scanQueue.length ? state.scanQueue[state.scanQueue.length - 1].card : null;
+  if(last && j.entries.length > 1){ const s = j.entries.find(function(e){ return e.set === last.set; }); if(s) return s; }
+  return j.entries[0];
+}
+function onScanFrame(j){
+  if(SCAN.locked){
+    if(j && j.name === SCAN.locked){ SCAN.lockMiss = 0; return; }
+    if(++SCAN.lockMiss < 3 && !(j && j.strong)) return;
+    SCAN.locked = null; scanHud('Buscando carta…');
+  }
+  if(!j){ SCAN.cand = null; SCAN.candCount = 0; scanHud('Buscando carta…'); return; }
+  if(SCAN.cand && SCAN.cand.name === j.name) SCAN.candCount++; else { SCAN.cand = j; SCAN.candCount = 1; }
+  if(j.strong || SCAN.candCount >= 2){
+    SCAN.locked = j.name; SCAN.lockMiss = 0; SCAN.cand = null; SCAN.candCount = 0;
+    acceptScan(pickScanEntry(j));
+  } else scanHud(j.name + '…');
+}
+async function scryCardBySetNumber(set, cn){
+  const key = set + '/' + cn;
+  if(SCAN.cardCache.has(key)) return SCAN.cardCache.get(key);
+  const r = await scryCollectionBatch([{key: 'k', ident: {set: set, collector_number: cn}}]);
+  const c = r && r.k; if(c) SCAN.cardCache.set(key, c);
+  return c || null;
+}
+async function acceptScan(entry){
+  scanHud(entry.name, 'ok');
+  scanBeep();
+  const card = await scryCardBySetNumber(entry.set, entry.cn);
+  if(!card){ toast('Sin conexión con Scryfall: no se ha podido añadir «' + entry.name + '».'); SCAN.locked = null; return; }
+  const item = addToScanQueue(card);
+  scanHud(card.name + ' · ' + String(card.set).toUpperCase() + (item.quantity > 1 ? ' ×' + item.quantity : ''), 'ok', true);
+}
+function scanHud(text, kind, withAgain){
+  const el = document.getElementById('scanHud'); if(!el) return;
+  el.className = 'scan-hud' + (kind ? ' ' + kind : '');
+  el.innerHTML = (kind === 'ok' ? icon('check', 14) : '<span class="scan-dot"></span>') + '<span class="scan-hud-t">' + esc(text) + '</span>' +
+    (withAgain ? '<button type="button" class="scan-again" id="scanAgainBtn" title="Añadir otra copia">+1</button>' : '');
+  const b = document.getElementById('scanAgainBtn');
+  if(b) b.onclick = function(){ const last = state.scanQueue[state.scanQueue.length - 1]; if(last){ last.quantity++; saveScanQueue(); renderScanQueue(); scanBeep(); scanHud(last.card.name + ' · ' + String(last.card.set).toUpperCase() + ' ×' + last.quantity, 'ok', true); } };
+}
+function scanBeep(){
+  try{ if(navigator.vibrate) navigator.vibrate(40); }catch(e){}
+  if(!scanSettings().sound || !SCAN.audio) return;
+  try{
+    const a = SCAN.audio, o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, a.currentTime); g.gain.exponentialRampToValueAtTime(0.18, a.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.12);
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.13);
+  }catch(e){}
+}
+function drawScanOverlay(q, w, h, j){
+  const c = document.getElementById('scanOverlay'), f = document.getElementById('scanFrame');
+  const W = f.clientWidth, H = f.clientHeight, dpr = window.devicePixelRatio || 1;
+  if(c.width !== Math.round(W * dpr)){ c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+  if(!q || !j) return;
+  const k = W / w;
+  x.lineWidth = 3; x.lineJoin = 'round'; x.strokeStyle = j.strong || SCAN.locked ? 'rgba(74,222,128,.95)' : 'rgba(255,255,255,.8)';
+  x.beginPath(); q.forEach(function(p, i){ i ? x.lineTo(p[0] * k, p[1] * k) : x.moveTo(p[0] * k, p[1] * k); }); x.closePath(); x.stroke();
 }
 async function captureAndRead(){
   const video = document.getElementById('scanVideo');
@@ -4428,22 +5001,19 @@ async function captureAndRead(){
   const canvas = document.getElementById('scanCanvas');
   const frameRect = document.getElementById('scanFrame').getBoundingClientRect();
   const guideRect = guide.getBoundingClientRect();
-  const scaleX = video.videoWidth / frameRect.width;
-  const scaleY = video.videoHeight / frameRect.height;
-  const sx = (guideRect.left - frameRect.left) * scaleX;
-  const sy = (guideRect.top - frameRect.top) * scaleY;
-  const sw = guideRect.width * scaleX;
-  const sh = guideRect.height * scaleY;
+  const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(frameRect.width / vw, frameRect.height / vh);
+  const ox = (vw - frameRect.width / s) / 2, oy = (vh - frameRect.height / s) / 2;
+  const sx = ox + (guideRect.left - frameRect.left) / s, sy = oy + (guideRect.top - frameRect.top) / s;
+  const sw = guideRect.width / s, sh = guideRect.height / s;
   canvas.width = sw; canvas.height = sh;
   canvas.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
-
   const btn = document.getElementById('captureBtn');
   const originalHTML = btn.innerHTML;
   btn.disabled = true; btn.textContent = 'Leyendo…';
   try{
     await loadTesseract();
     const result = await Tesseract.recognize(canvas, 'eng');
-    let text = (result.data && result.data.text || '').replace(/\n/g,' ').replace(/[^a-zA-Z' ,-]/g,' ').replace(/\s+/g,' ').trim();
+    let text = (result.data && result.data.text || '').replace(/\n/g,' ').replace(/[^a-zA-ZÀ-ÿ' ,-]/g,' ').replace(/\s+/g,' ').trim();
     if(!text){ toast('No se ha podido leer texto. Prueba con más luz o escribe el nombre.'); return; }
     document.getElementById('manualScanInput').value = text;
     await scanSearchToQueue(text);
@@ -4452,6 +5022,61 @@ async function captureAndRead(){
   }finally{
     btn.disabled = false; btn.innerHTML = originalHTML;
   }
+}
+/* ---- a batch of photos ---- */
+async function fileToImage(file, maxSide){
+  let bmp;
+  try{ bmp = await createImageBitmap(file, {imageOrientation: 'from-image'}); }catch(e){ bmp = await createImageBitmap(file); }
+  const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', {willReadFrequently: true}); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h);
+  if(bmp.close) bmp.close();
+  return x.getImageData(0, 0, w, h);
+}
+async function scanPhotos(files){
+  files = Array.from(files || []).filter(function(f){ return /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name); });
+  if(!files.length) return;
+  await ensureScanDB();
+  if(!scanDB.ready){ toast('El reconocimiento por imagen aún no está disponible.'); return; }
+  const busy = openImportOverlay({title: 'Reconociendo fotos', subtitle: files.length + ' foto' + (files.length === 1 ? '' : 's'), cancelLabel: 'Parar'});
+  const el = busy.el, found = [], missing = [];
+  for(let i = 0; i < files.length && !busy.cancelled; i++){
+    el.querySelector('#ioStatus').textContent = 'Foto ' + (i + 1) + ' de ' + files.length;
+    let j = null;
+    try{ const img = await fileToImage(files[i], 900); const r = await scanIdentify(img, []); j = judgeScan(r.list); }catch(e){}
+    if(j) found.push({file: files[i], entry: pickScanEntry(j)}); else missing.push(files[i]);
+    setImportProgress(el, (i + 1) / files.length * 0.85);
+  }
+  let added = 0, offline = false;
+  for(let k = 0; k < found.length; k += 75){
+    const part = found.slice(k, k + 75);
+    const r = await scryCollectionBatch(part.map(function(f, n){ return {key: 'p' + n, ident: {set: f.entry.set, collector_number: f.entry.cn}}; }));
+    if(!r){ offline = true; part.forEach(function(f){ missing.push(f.file); }); continue; }
+    part.forEach(function(f, n){ const c = r['p' + n]; if(c){ addToScanQueue(c); added++; } else missing.push(f.file); });
+    setImportProgress(el, 0.85 + 0.15 * Math.min(1, (k + 75) / found.length));
+  }
+  await finishImportOverlay(added + ' carta' + (added === 1 ? '' : 's') + ' reconocida' + (added === 1 ? '' : 's'),
+    missing.length ? missing.length + ' sin reconocer' + (offline ? ' (sin conexión con Scryfall)' : '') : 'Revisa «Todas las escaneadas»', added > 0 || !missing.length);
+  if(missing.length) openUnrecognizedPhotos(missing);
+}
+function openUnrecognizedPhotos(files){
+  const urls = files.map(function(f){ return URL.createObjectURL(f); });
+  openModal('<h3 class="modal-title">' + icon('image', 20) + ' Fotos sin reconocer</h3>' +
+    '<p class="section-note" style="margin-top:0;">Escribe el nombre de cada carta y pulsa Intro. Para que se reconozcan solas, que la carta ocupe buena parte de la foto, sin reflejos.</p>' +
+    '<div class="unrec-list">' + urls.map(function(u, i){
+      return '<div class="unrec-row" data-i="' + i + '"><img src="' + u + '" alt=""><input class="text-input" placeholder="Nombre de la carta" data-i="' + i + '"></div>';
+    }).join('') + '</div>' +
+    '<button class="btn btn-secondary btn-block" id="unrecDone" style="margin-top:.8rem;">Listo</button>');
+  document.querySelectorAll('.unrec-row input').forEach(function(inp){
+    inp.addEventListener('keydown', async function(e){
+      if(e.key !== 'Enter' || !inp.value.trim()) return;
+      await scanSearchToQueue(inp.value);
+      const row = inp.closest('.unrec-row'); if(row) row.remove();
+      if(!document.querySelector('.unrec-row')) closeModal();
+    });
+  });
+  document.getElementById('unrecDone').addEventListener('click', function(){ closeModal(); });
+  setTimeout(function(){ urls.forEach(function(u){ URL.revokeObjectURL(u); }); }, 10 * 60e3);
 }
 /* ---------- Scan queue ("Todas las escaneadas") ----------
    Scanning (camera OCR or the manual field) resolves straight to a card and
@@ -4466,15 +5091,19 @@ function loadScanQueue(){
   return [];
 }
 function addToScanQueue(card){
-  const defaultLang = card.lang ? card.lang.toUpperCase() : 'EN';
+  const sc = scanSettings();
+  const defaultLang = sc.lang && sc.lang !== 'AUTO' ? sc.lang : (card.lang ? card.lang.toUpperCase() : 'EN');
+  const fins = card.finishes || [];
+  const foil = !!sc.foil && (!fins.length || fins.indexOf('foil') >= 0 || fins.indexOf('etched') >= 0);
+  const cond = sc.cond || 'NM';
   // Scanning the same card twice in a row (still at its default foil/condition/
   // lang, i.e. not yet hand-edited) just bumps the quantity instead of adding
   // a second identical row.
   const dup = state.scanQueue.find(function(x){
-    return x.card.id === card.id && x.foil === false && x.condition === 'NM' && x.lang === defaultLang && !x.binderId;
+    return x.card.id === card.id && x.foil === foil && x.condition === cond && x.lang === defaultLang && !x.binderId;
   });
   if(dup){ dup.quantity++; saveScanQueue(); renderScanQueue(); return dup; }
-  const item = {qid: uuid(), card: card, quantity: 1, foil: false, condition: 'NM', lang: defaultLang, binderId: null, addedAt: Date.now()};
+  const item = {qid: uuid(), card: card, quantity: 1, foil: foil, condition: cond, lang: defaultLang, binderId: null, addedAt: Date.now()};
   state.scanQueue.push(item);
   saveScanQueue();
   renderScanQueue();
@@ -8325,7 +8954,8 @@ function openAbout(){
     ['Fraunces', 'The Fraunces Project Authors (Undercase Type) · SIL OFL 1.1'],
     ['Public Sans', 'The Public Sans Project Authors (USWDS) · SIL OFL 1.1'],
     ['IBM Plex Mono', 'IBM Corp. · SIL OFL 1.1'],
-    ['Tesseract.js', 'Apache License 2.0 · lector de texto del escáner; se descarga solo al usarlo'],
+    ['Tesseract.js', 'Apache License 2.0 · lector de texto del escáner cuando no hay huellas; se descarga solo al usarlo'],
+    ['Huellas visuales del escáner', 'Calculadas cada semana en tu repositorio de GitHub a partir de las imágenes de Scryfall'],
     ['Vista 3D', 'Idea inspirada en pokemon-cards-css de Simon Goellner (simeydotme); el código es propio']
   ];
   panel.innerHTML =
@@ -9493,7 +10123,7 @@ function switchTab(tab, fromNav){
   if(tab === 'settings'){ renderBackupStatus(); renderStorageStatus(); }
   document.querySelectorAll('.tab-panel').forEach(function(p){ p.hidden = p.dataset.tab !== tab; });
   document.querySelectorAll('.tab-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.tab === tab); });
-  if(tab !== 'scan') stopCamera();
+  if(tab !== 'scan') stopCamera(); else ensureScanDB();
   if(tab === 'collection'){ if(collectionUpToDate()) lastRenderedCardList = collectionDrawn.list; else renderCollection(); }
   if(tab === 'decks' && document.getElementById('decksList')._sig !== viewSig()) renderDecks();
   if(tab === 'games') renderGames();
@@ -9611,6 +10241,10 @@ async function init(){
   document.getElementById('startCameraBtn').addEventListener('click', startCamera);
   document.getElementById('stopCameraBtn').addEventListener('click', stopCamera);
   document.getElementById('captureBtn').addEventListener('click', captureAndRead);
+  document.getElementById('scanTorchBtn').addEventListener('click', toggleTorch);
+  document.getElementById('scanPhotosBtn').addEventListener('click', function(){ document.getElementById('scanPhotosInput').click(); });
+  document.getElementById('scanPhotosInput').addEventListener('change', function(e){ const f = e.target.files; scanPhotos(f).finally(function(){ e.target.value = ''; }); });
+  renderScanDbStatus();
   document.getElementById('manualScanBtn').addEventListener('click', function(){ scanSearchToQueue(document.getElementById('manualScanInput').value); });
   document.getElementById('manualScanInput').addEventListener('keydown', function(e){ if(e.key==='Enter') scanSearchToQueue(e.target.value); });
   document.getElementById('scanQueueClearBtn').innerHTML = icon('trash',15);
@@ -9800,6 +10434,179 @@ async function init(){
   pushNavGuard();
 }
 document.addEventListener('DOMContentLoaded', init);
+</script>
+<script type="text/plain" id="hcBuilder">
+/*HUELLAS-BUILD-START*/
+// Builds the visual fingerprints the scanner compares photos against. Run by .github/workflows/huellas.yml,
+// which copies this block out of index.html (so updating index.html also updates the builder).
+// Writes huellas/huellas.bin (8 × uint32 per card face), huellas/indice.json (set, number, name of each one),
+// huellas/meta.json (version and date) and huellas/prueba.json (a check with photo-like copies of real cards).
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import { Readable } from 'node:stream';
+
+const require = createRequire(path.resolve(process.env.HB_DIR || process.cwd(), 'noop.js'));
+const sharp = require('sharp');
+const { parser } = require('stream-json');
+const { streamArray } = require('stream-json/streamers/StreamArray');
+
+const API = process.env.SCRYFALL_API || 'https://api.scryfall.com';
+const OUT = process.env.HB_OUT || 'huellas';
+const CACHE = process.env.HB_CACHE || '.huellas-cache/cache.json';
+const HEADERS = { 'User-Agent': 'TerretaTCG-huellas/1.0', 'Accept': 'application/json;q=0.9,*/*;q=0.8' };
+const CONCURRENCY = +(process.env.HB_CONCURRENCY || 12);
+const SELFTEST = +(process.env.HB_SELFTEST == null ? 150 : process.env.HB_SELFTEST);
+
+// the exact same fingerprint code the app runs
+const html = fs.readFileSync(process.env.HB_INDEX || 'index.html', 'utf8');
+const a = html.indexOf('/*HUELLAS-CORE-START*/'), b = html.indexOf('/*HUELLAS-CORE-END*/');
+if (a < 0 || b < 0) throw new Error('index.html has no fingerprint code (HUELLAS-CORE markers)');
+const HC = new Function(html.slice(a, b) + '\nreturn HC;')();
+console.log('fingerprint version', HC.VERSION);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function get(url, tries = 4) {
+  for (let k = 0; ; k++) {
+    try {
+      const r = await fetch(url, { headers: HEADERS });
+      if (r.ok) return r;
+      if (r.status === 404) throw Object.assign(new Error('404 ' + url), { fatal: true });
+      throw new Error(r.status + ' ' + url);
+    } catch (e) {
+      if (e.fatal || k >= tries - 1) throw e;
+      await sleep(800 * (k + 1) * (k + 1));
+    }
+  }
+}
+async function pixels(buf) {
+  const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
+}
+
+// 1. every paper printing in Scryfall's default bulk file (one per printing; English when it exists)
+const bulk = await (await get(API + '/bulk-data/default-cards')).json();
+console.log('bulk file', bulk.updated_at, bulk.download_uri);
+const res = await get(bulk.download_uri);
+const faces = [], seenKey = new Set();
+await new Promise((resolve, reject) => {
+  const s = Readable.fromWeb(res.body).pipe(parser()).pipe(streamArray());
+  s.on('data', ({ value: c }) => {
+    if (c.digital || c.oversized || c.layout === 'art_series') return;
+    if (c.image_status === 'missing' || c.image_status === 'placeholder') return;
+    const list = c.image_uris && c.image_uris.small ? [c.image_uris.small]
+      : (c.card_faces || []).map((f) => f.image_uris && f.image_uris.small).filter(Boolean);
+    list.forEach((url, f) => {
+      const key = c.set + '|' + c.collector_number + '|' + f;
+      if (seenKey.has(key)) return;
+      seenKey.add(key);
+      faces.push({ key, id: c.id, set: c.set, cn: c.collector_number, name: c.name, face: f, url, ver: (url.split('?')[1] || '') });
+    });
+  });
+  s.on('end', resolve); s.on('error', reject);
+});
+console.log('card faces', faces.length);
+
+// 2. keep last week's order (small git diffs), new printings at the end
+let prevKeys = [];
+try {
+  const prev = JSON.parse(fs.readFileSync(path.join(OUT, 'indice.json'), 'utf8'));
+  prevKeys = prev.c.map((r) => prev.sets[r[0]] + '|' + r[1] + '|' + r[3]);
+} catch (e) {}
+const byKey = new Map(faces.map((f) => [f.key, f]));
+const ordered = [];
+prevKeys.forEach((k) => { if (byKey.has(k)) { ordered.push(byKey.get(k)); byKey.delete(k); } });
+byKey.forEach((f) => ordered.push(f));
+
+// 3. fingerprints: from the cache when the picture hasn't changed, otherwise download the small image
+let cache = { hv: HC.VERSION, h: {} };
+try { const c = JSON.parse(fs.readFileSync(CACHE, 'utf8')); if (c.hv === HC.VERSION) cache = c; } catch (e) {}
+const ck = (f) => f.id + ':' + f.face + ':' + f.ver;
+const todo = ordered.filter((f) => !cache.h[ck(f)]);
+console.log('to download', todo.length, 'cached', ordered.length - todo.length);
+let done = 0, failed = 0; const t0 = Date.now();
+await pool(todo, CONCURRENCY, async (f) => {
+  try {
+    const buf = Buffer.from(await (await get(f.url)).arrayBuffer());
+    cache.h[ck(f)] = Buffer.from(HC.hash(await pixels(buf)).buffer).toString('hex');
+  } catch (e) { failed++; if (failed < 20) console.log('failed', f.key, e.message); }
+  if (++done % 2000 === 0) console.log(done + '/' + todo.length, Math.round((Date.now() - t0) / 1000) + 's');
+});
+if (failed > Math.max(50, todo.length * 0.03)) throw new Error('too many images failed: ' + failed);
+fs.mkdirSync(path.dirname(CACHE), { recursive: true });
+fs.writeFileSync(CACHE, JSON.stringify(cache));
+
+// 4. write the files the app downloads
+const final = ordered.filter((f) => cache.h[ck(f)]);
+const bin = Buffer.alloc(final.length * 32);
+final.forEach((f, i) => Buffer.from(cache.h[ck(f)], 'hex').copy(bin, i * 32));
+const names = [], nameIx = new Map(), sets = [], setIx = new Map();
+const rows = final.map((f) => {
+  if (!nameIx.has(f.name)) { nameIx.set(f.name, names.length); names.push(f.name); }
+  if (!setIx.has(f.set)) { setIx.set(f.set, sets.length); sets.push(f.set); }
+  return [setIx.get(f.set), f.cn, nameIx.get(f.name), f.face];
+});
+const fecha = new Date().toISOString().slice(0, 10);
+const indice = JSON.stringify({ hv: HC.VERSION, n: final.length, nombres: names, sets, c: rows });
+fs.mkdirSync(OUT, { recursive: true });
+const sum = crypto.createHash('sha1').update(bin).update(indice).digest('hex').slice(0, 12);
+let prevMeta = {};
+try { prevMeta = JSON.parse(fs.readFileSync(path.join(OUT, 'meta.json'), 'utf8')); } catch (e) {}
+if (prevMeta.id === sum) {
+  console.log('no changes');
+} else {
+  fs.writeFileSync(path.join(OUT, 'huellas.bin'), bin);
+  fs.writeFileSync(path.join(OUT, 'indice.json'), indice);
+  fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify({ hv: HC.VERSION, id: sum, fecha, n: final.length, bytes: bin.length + Buffer.byteLength(indice) }));
+}
+console.log('fingerprints', final.length, 'failed', failed, 'id', sum);
+
+// 5. check: photo-like copies (turned, smaller, on a background, blurred, re-compressed) of real cards
+if (SELFTEST > 0) {
+  const db = new Uint32Array(bin.buffer, bin.byteOffset, bin.length / 4);
+  let s = 0x9e3779b9 ^ final.length; const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  const sample = [];
+  while (sample.length < Math.min(SELFTEST, final.length)) { const i = Math.floor(rnd() * final.length); if (final[i].face === 0 && !sample.includes(i)) sample.push(i); }
+  const out = { fecha, n: 0, exacta: 0, mismaCarta: 0, sinReconocer: 0, erronea: 0, dCorrecta: [], dOtra: [], ms: 0, fallos: [] };
+  const ACCEPT = 44;
+  for (const i of sample) {
+    const f = final[i];
+    try {
+      const buf = Buffer.from(await (await get(f.url.replace('/small/', '/normal/'))).arrayBuffer());
+      const W = 600, H = 800, ch = Math.round(H * (0.55 + rnd() * 0.3)), ang = (rnd() * 2 - 1) * 4;
+      const bg = [{ r: 12, g: 12, b: 14 }, { r: 205, g: 205, b: 200 }, { r: 120, g: 85, b: 52 }, { r: 40, g: 60, b: 90 }][Math.floor(rnd() * 4)];
+      const card = await sharp(buf).resize({ height: ch }).rotate(ang, { background: { ...bg, alpha: 1 } }).toBuffer({ resolveWithObject: true });
+      const left = Math.max(0, Math.round((W - card.info.width) * rnd())), top = Math.max(0, Math.round((H - card.info.height) * rnd()));
+      const scene = await sharp({ create: { width: W, height: H, channels: 3, background: bg } }).composite([{ input: card.data, left, top }]).png().toBuffer();
+      const photo = await sharp(scene).blur(0.5 + rnd() * 0.8).modulate({ brightness: 0.8 + rnd() * 0.4, saturation: 0.85 + rnd() * 0.3 }).jpeg({ quality: 70 }).toBuffer();
+      const t = Date.now(); const r = HC.identify(await pixels(photo), db); out.ms += Date.now() - t;
+      out.n++;
+      const best = r && r.list[0];
+      const other = r && r.list.find((x) => final[x.i].name !== f.name);
+      const tr = r && r.list.find((x) => x.i === i);
+      if (other) out.dOtra.push(other.d);
+      if (!best || best.d > ACCEPT) { out.sinReconocer++; out.fallos.push(f.key + ' sin reconocer d=' + (best && best.d)); continue; }
+      if (final[best.i].name === f.name) { out.mismaCarta++; if (best.i === i) out.exacta++; if (tr) out.dCorrecta.push(tr.d); else out.dCorrecta.push(best.d); }
+      else { out.erronea++; out.fallos.push(f.key + ' → ' + final[best.i].key + ' d=' + best.d); }
+    } catch (e) { console.log('selftest skip', f.key, e.message); }
+  }
+  const q = (arr, p) => { const a2 = arr.slice().sort((x, y) => x - y); return a2.length ? a2[Math.min(a2.length - 1, Math.floor(a2.length * p))] : null; };
+  const report = { fecha: out.fecha, hv: HC.VERSION, cartas: final.length, pruebas: out.n, exacta: out.exacta, mismaCarta: out.mismaCarta, sinReconocer: out.sinReconocer, erronea: out.erronea,
+    dCorrecta: { p50: q(out.dCorrecta, 0.5), p90: q(out.dCorrecta, 0.9), max: q(out.dCorrecta, 1) },
+    dOtraCarta: { min: q(out.dOtra, 0), p05: q(out.dOtra, 0.05), p50: q(out.dOtra, 0.5) },
+    msPorFoto: out.n ? Math.round(out.ms / out.n) : null, fallos: out.fallos.slice(0, 30) };
+  fs.writeFileSync(path.join(OUT, 'prueba.json'), JSON.stringify(report, null, 1));
+  console.log('selftest', JSON.stringify(report));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Huellas visuales\n\n${final.length} caras de cartas · ${todo.length - failed} nuevas\n\nPrueba con ${out.n} fotos simuladas: ${out.mismaCarta} reconocidas (${out.exacta} con la edición exacta), ${out.sinReconocer} sin reconocer, ${out.erronea} erróneas.\n`);
+  }
+}
+/*HUELLAS-BUILD-END*/
 </script>
 </body>
 </html>
