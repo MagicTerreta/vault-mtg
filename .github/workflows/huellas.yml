@@ -1,0 +1,64 @@
+# Terreta TCG · huellas visuales del escáner
+# Genera en la carpeta huellas/ las "huellas" de todas las cartas de Scryfall que usa el escáner
+# para reconocer las cartas por su imagen. Se ejecuta cada martes, cuando subes un index.html nuevo
+# y cuando la lanzas a mano (Actions → Huellas visuales → Run workflow).
+# El programa que las genera va dentro de index.html: no hace falta tocar este archivo.
+name: Huellas visuales
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 2'
+  push:
+    branches: [main]
+    paths: ['index.html']
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: huellas
+  cancel-in-progress: false
+
+jobs:
+  huellas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/cache@v4
+        with:
+          path: .huellas-cache
+          key: huellas-${{ github.run_id }}
+          restore-keys: huellas-
+
+      - name: Preparar
+        run: |
+          mkdir -p /tmp/hb
+          (cd /tmp/hb && npm init -y > /dev/null && npm install --no-audit --no-fund sharp@0.33.5 stream-json@1.9.1)
+          node -e "const s=require('fs').readFileSync('index.html','utf8');const a=s.indexOf('/*HUELLAS-BUILD-START*/'),b=s.indexOf('/*HUELLAS-BUILD-END*/');if(a<0||b<0){console.error('index.html no trae el generador de huellas');process.exit(1)}require('fs').writeFileSync('/tmp/hb/generar.mjs',s.slice(a,b))"
+
+      - name: Generar huellas
+        env:
+          HB_DIR: /tmp/hb
+        run: node /tmp/hb/generar.mjs
+
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git add huellas
+          if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Huellas visuales actualizadas"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pages/builds" || true
