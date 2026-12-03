@@ -1,0 +1,31 @@
+{
+ "fecha": "2026-12-03",
+ "hv": 1,
+ "cartas": 108374,
+ "pruebas": 150,
+ "exacta": 125,
+ "mismaCarta": 142,
+ "sinReconocer": 8,
+ "erronea": 0,
+ "dCorrecta": {
+  "p50": 14,
+  "p90": 24,
+  "max": 40
+ },
+ "dOtraCarta": {
+  "min": 46,
+  "p05": 62,
+  "p50": 74
+ },
+ "msPorFoto": 137,
+ "fallos": [
+  "sld|2192|0 sin reconocer d=80",
+  "wc02|bk283|0 sin reconocer d=48",
+  "plst|MIR-83|0 sin reconocer d=78",
+  "tddc|3|0 sin reconocer d=80",
+  "uds|68|0 sin reconocer d=66",
+  "ltc|384|0 sin reconocer d=84",
+  "unk|20230711|0 sin reconocer d=46",
+  "sld|242|0 sin reconocer d=88"
+ ]
+}
