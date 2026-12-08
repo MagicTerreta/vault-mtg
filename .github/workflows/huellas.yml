@@ -1,14 +1,16 @@
-# Terreta TCG · huellas visuales del escáner
-# Genera en la carpeta huellas/ las "huellas" de todas las cartas de Scryfall que usa el escáner
-# para reconocer las cartas por su imagen. Se ejecuta cada martes, cuando subes un index.html nuevo
-# y cuando la lanzas a mano (Actions → Huellas visuales → Run workflow).
-# El programa que las genera va dentro de index.html: no hace falta tocar este archivo.
-name: Huellas visuales
+# Terreta TCG · datos de la app
+# Cada día: guarda los precios de Cardmarket (€) de todas las cartas, calcula las que más suben y bajan
+# (finanzas/mercado.json, para la pestaña Finanzas) y pone al día las «huellas» visuales que usa el escáner
+# (huellas/). También se ejecuta cuando subes un index.html nuevo y cuando la lanzas a mano
+# (Actions → Datos de la app → Run workflow).
+# El historial de precios se guarda en la rama «datos» del repositorio (solo los últimos 40 días).
+# El programa que hace todo esto va dentro de index.html: no hace falta volver a tocar este archivo.
+name: Datos de la app
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '23 5 * * 2'
+    - cron: '17 11 * * *'
   push:
     branches: [main]
     paths: ['index.html']
@@ -40,24 +42,36 @@ jobs:
 
       - name: Preparar
         run: |
-          mkdir -p /tmp/hb
+          mkdir -p /tmp/hb /tmp/datos
           (cd /tmp/hb && npm init -y > /dev/null && npm install --no-audit --no-fund sharp@0.33.5 stream-json@1.9.1)
-          node -e "const s=require('fs').readFileSync('index.html','utf8');const a=s.indexOf('/*HUELLAS-BUILD-START*/'),b=s.indexOf('/*HUELLAS-BUILD-END*/');if(a<0||b<0){console.error('index.html no trae el generador de huellas');process.exit(1)}require('fs').writeFileSync('/tmp/hb/generar.mjs',s.slice(a,b))"
+          node -e "const s=require('fs').readFileSync('index.html','utf8');const a=s.indexOf('/*HUELLAS-BUILD-START*/'),b=s.indexOf('/*HUELLAS-BUILD-END*/');if(a<0||b<0){console.error('index.html no trae el generador');process.exit(1)}require('fs').writeFileSync('/tmp/hb/generar.mjs',s.slice(a,b))"
+          if git fetch --depth=1 origin datos 2>/dev/null; then git archive FETCH_HEAD | tar -x -C /tmp/datos; echo "Historial: $(ls /tmp/datos/historial 2>/dev/null | wc -l) días"; else echo "Aún no hay historial de precios"; fi
 
-      - name: Generar huellas
+      - name: Generar datos
         env:
           HB_DIR: /tmp/hb
+          HB_HIST: /tmp/datos
         run: node /tmp/hb/generar.mjs
+
+      - name: Guardar historial de precios
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd /tmp/datos
+          git init -q -b datos
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Historial de precios"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" datos
 
       - name: Publicar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git add huellas
+          for d in huellas finanzas; do if [ -d "$d" ]; then git add "$d"; fi; done
           if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Huellas visuales actualizadas"
+          git commit -m "Datos de la app actualizados"
           git pull --rebase origin main
           git push origin HEAD:main
           curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
