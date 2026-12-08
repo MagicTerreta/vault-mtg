@@ -38,6 +38,7 @@
     --accent:#5a3fae; --accent-strong:#40297f; --accent-soft:#ece7fb; --on-accent:#ffffff;
     --good:#2f7d5b; --good-soft:#e2f2e9; --warn:#a86a2e; --warn-soft:#f7ead8;
     --danger:#ae4331; --danger-soft:#f8e3de;
+    --own:#b5862b; --own-soft:rgba(201,152,52,.13);
     --mana-w:#f8f4e3; --mana-w-ink:#b9a35a; --mana-u:#0f68ab; --mana-b:#2b2b2b; --mana-b-ring:#c9c2d6;
     --mana-r:#d3202a; --mana-g:#146c43; --mana-c:#9a9188;
     --shadow:0 1px 2px rgba(33,29,43,.07), 0 8px 24px rgba(33,29,43,.10);
@@ -58,6 +59,7 @@
       --accent:#a48ef0; --accent-strong:#c3b3f7; --accent-soft:#2c2547; --on-accent:#1c1530;
       --good:#68c89b; --good-soft:#1c3a2d; --warn:#e0a563; --warn-soft:#3a2c18;
       --danger:#e59683; --danger-soft:#402420; --mana-b-ring:#4a4260;
+      --own:#e2b552; --own-soft:rgba(226,181,82,.13);
       --shadow:0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.4);
       --mt-stone-top:#f1e8d6; --mt-stone-bot:#d3c3a2; --mt-bevel:rgba(90,70,40,.28); --mt-orbline:rgba(255,255,255,.28);
       --mt-glow:rgba(255,232,190,.24); --mt-shadow:rgba(0,0,0,.35); --mt-ink:#f5eddc; --mt-ink2:#e7c98f; --mt-stars:block;
@@ -67,6 +69,7 @@
     }
   }
   :root[data-theme="dark"]{
+    --own:#e2b552; --own-soft:rgba(226,181,82,.13);
     --paper:#17141f; --surface:#1f1b2b; --surface-2:#262138; --surface-hover:#312a49;
     --line:#372f4d; --ink:#f1eef7; --ink-soft:#b6adc9; --ink-faint:#8b8298;
     --accent:#a48ef0; --accent-strong:#c3b3f7; --accent-soft:#2c2547; --on-accent:#1c1530;
@@ -652,6 +655,40 @@
   .vh-table td{padding:.3rem .2rem; border-bottom:1px solid var(--line);}
   .vh-table td:last-child{text-align:right; font-family:var(--font-mono); font-variant-numeric:tabular-nums;}
   .vh-details summary{cursor:pointer; font-size:.78rem; color:var(--accent); margin-top:.5rem;}
+  .fin-seg{display:flex; width:100%; margin-bottom:.5rem;}
+  .fin-seg button{flex:1; display:inline-flex; align-items:center; justify-content:center; gap:.3rem; white-space:nowrap;}
+  .fin-row2{display:flex; gap:.5rem;} .fin-row2 .fin-seg{flex:1;}
+  .fin-src{font-size:.72rem; color:var(--ink-soft); margin:.1rem 0 .5rem; font-family:var(--font-mono);}
+  .fin-chips{display:flex; flex-wrap:wrap; gap:.3rem; margin:-.2rem 0 .6rem;}
+  .fin-note{font-size:.82rem; color:var(--ink-soft); padding:1.2rem .3rem; text-align:center;}
+  .fin-filter-btn{padding:.5rem .8rem; position:relative;}
+  .fin-filter-btn.has-filters::after{content:''; position:absolute; top:5px; right:5px; width:8px; height:8px; border-radius:50%; background:var(--accent);}
+  .fin-row{display:flex; align-items:center; gap:.65rem; padding:.55rem .55rem .55rem .65rem; border-bottom:1px solid var(--line); cursor:pointer; border-left:3px solid transparent; border-radius:var(--radius-m);}
+  .fin-row .card-info{flex:1; min-width:0;}
+  .fin-row .card-name{font-size:.9rem;}
+  .fin-row.fin-owned{border-left-color:var(--own); background:var(--own-soft); border-bottom-color:transparent; margin:.2rem 0;}
+  .fin-row.fin-owned .card-thumb{box-shadow:0 0 0 2px var(--own);}
+  .fin-row.fin-owned-other{border-left-color:var(--own); border-left-style:dashed;}
+  .fin-meta{display:flex; align-items:center; gap:.35rem; flex-wrap:wrap; font-size:.7rem; color:var(--ink-soft); font-family:var(--font-mono); margin-top:1px;}
+  .badge.fin-own-badge{background:var(--own); color:#1f1606; font-weight:600;}
+  .badge.fin-other-badge{background:transparent; border:1px dashed var(--own); color:var(--own);}
+  .fin-prices{font-size:.72rem; font-family:var(--font-mono); color:var(--ink-soft); margin-top:2px; font-variant-numeric:tabular-nums;}
+  .fin-prices s{opacity:.7;} .fin-prices b{color:var(--ink); font-weight:600;}
+  .fin-change{flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:3px; font-family:var(--font-mono); font-variant-numeric:tabular-nums;}
+  .fin-pill{font-size:.8rem; font-weight:700; padding:2px 8px; border-radius:999px;}
+  .fin-change.up .fin-pill{background:var(--good-soft); color:var(--good);} .fin-change.down .fin-pill{background:var(--danger-soft); color:var(--danger);}
+  .fin-change small{font-size:.66rem; color:var(--ink-soft);}
+  .fin-pos{color:var(--good);} .fin-neg{color:var(--danger);}
+  .fin-grid2{display:grid; grid-template-columns:1fr 1fr; gap:0 .7rem;}
+  .fin-grid2 .fin-seg{margin:0;}
+  .fin-card{text-align:center;}
+  .fin-card img{width:62%; max-width:240px; border-radius:4.5%/3.2%; box-shadow:var(--shadow); margin:0 auto .7rem; display:block;}
+  .fin-card-set{display:flex; justify-content:center; align-items:center; gap:.35rem; font-size:.78rem; color:var(--ink-soft); margin-bottom:.5rem;}
+  .fin-card-own{display:inline-flex; align-items:center; gap:.3rem; font-size:.78rem; font-weight:600; color:#1f1606; background:var(--own); padding:.2rem .7rem; border-radius:999px; margin-bottom:.4rem;}
+  .fin-card-own.other{background:transparent; color:var(--own); border:1px dashed var(--own);}
+  .fin-table{text-align:left;}
+  :root[data-glass] .fin-row{border-bottom:none; margin-bottom:.35rem; background:var(--glass-soft);}
+  :root[data-glass] .fin-row.fin-owned{background:var(--own-soft);}
   .mover-row{display:flex; align-items:center; gap:.65rem; padding:.45rem .2rem; border-bottom:1px solid var(--line); cursor:pointer;}
   .mover-row:last-child{border-bottom:none;}
   .mover-row .card-info{flex:1; min-width:0;}
@@ -1601,7 +1638,7 @@ window.runSplash = function(el, opts){
         <button data-view="grid" title="Vista de cuadrícula"></button>
       </div>
     </div>
-    <input id="collectionFilterInput" class="text-input" placeholder="Busca en tu colección, mazos y deseos…" hidden style="margin-bottom:.8rem;">
+    <input id="collectionFilterInput" class="text-input" placeholder="Busca en tu colección y tus mazos…" hidden style="margin-bottom:.8rem;">
     <div id="activeFilters" class="active-filters" hidden></div>
     <div id="collectionList"></div>
     <div id="collectionAlsoIn"></div>
@@ -1667,6 +1704,11 @@ window.runSplash = function(el, opts){
     <div id="gamesView"></div>
   </section>
 
+  <section class="tab-panel" data-tab="finance" hidden>
+    <div class="panel-head"><h2>Finanzas</h2><button class="btn btn-secondary fin-filter-btn" id="finFilterBtn" aria-label="Filtrar" title="Filtrar"></button></div>
+    <div id="financeBody"></div>
+  </section>
+
   <section class="tab-panel" data-tab="wishlist" hidden>
     <div class="panel-head" id="wishHead">
       <h2>Lista de deseos</h2>
@@ -1692,7 +1734,7 @@ window.runSplash = function(el, opts){
     <div class="settings-section-title">Copia de seguridad</div>
     <div class="settings-list">
       <div class="settings-row backup-status" id="backupStatusRow">
-        <div><div class="srlabel" id="backupStatusLabel">Nunca has hecho una copia</div><div class="srsub"><b id="backupStatusHint"></b>Incluye cartas, mazos, carpetas, deseos, partidas, jugadores y ajustes</div></div>
+        <div><div class="srlabel" id="backupStatusLabel">Nunca has hecho una copia</div><div class="srsub"><b id="backupStatusHint"></b>Incluye cartas, mazos, carpetas, partidas, jugadores y ajustes</div></div>
       </div>
       <div class="settings-row storage-status" id="storageStatusRow" hidden>
         <div><div class="srlabel" id="storageStatusLabel"></div><div class="srsub" id="storageStatusSub"></div></div>
@@ -1758,7 +1800,7 @@ window.runSplash = function(el, opts){
         <input type="file" id="importFileInput" accept=".csv,text/csv" hidden>
       </div>
       <div class="settings-row">
-        <div><div class="srlabel" style="color:var(--danger);">Vaciar colección</div><div class="srsub">Borra cartas, mazos, carpetas y deseos — no se puede deshacer</div></div>
+        <div><div class="srlabel" style="color:var(--danger);">Vaciar colección</div><div class="srsub">Borra cartas, mazos y carpetas — no se puede deshacer</div></div>
         <button class="btn btn-danger" id="wipeAllBtn">Vaciar</button>
       </div>
     </div>
@@ -1785,7 +1827,7 @@ window.runSplash = function(el, opts){
   <button class="tab-btn" data-tab="scan"></button>
   <button class="tab-btn" data-tab="decks"></button>
   <button class="tab-btn" data-tab="games"></button>
-  <button class="tab-btn" data-tab="wishlist"></button>
+  <button class="tab-btn" data-tab="finance"></button>
   <button class="tab-btn" data-tab="binders"></button>
   <button class="tab-btn" data-tab="settings"></button>
 </nav>
@@ -3140,7 +3182,7 @@ function searchDecksAndWishlist(q){
     });
   });
   const decks = Object.keys(byName).map(function(k){ return byName[k]; }).sort(function(a,b){ return a.card.name.localeCompare(b.card.name); });
-  const wishes = state.wishlist.filter(function(w){ return normName(w.name).indexOf(nq) > -1; });
+  const wishes = []; // the wish list is no longer shown
   return {decks: decks, wishes: wishes};
 }
 function ownedBadgeHTML(name, need){
@@ -3277,7 +3319,7 @@ function renderCollection(){
   let emptyHTML;
   if(nFilters && state.cards.length) emptyHTML = emptyStateHTML('sliders', 'Ninguna carta cumple '+(nFilters === 1 ? 'el filtro' : 'los '+nFilters+' filtros')+(filterVal ? ' con esa búsqueda' : '')+'.', '<button class="btn btn-secondary" data-af-clear="1" style="margin-top:.8rem;">Quitar filtros</button>');
   else if(filterVal) emptyHTML = alsoCount ? '<div class="search-none">'+icon('search',15)+' No está en tu colección — pero sí aquí abajo:</div>'
-                 : emptyStateHTML('search','No hay cartas que coincidan con "'+esc(filterVal)+'" ni en tu colección, ni en tus mazos, ni en tus deseos.');
+                 : emptyStateHTML('search','No hay cartas que coincidan con "'+esc(filterVal)+'" ni en tu colección ni en tus mazos.');
   else emptyHTML = emptyStateHTML('book','Tu colección está vacía todavía.<br>Pulsa el botón + para añadir la primera.');
   renderCardsInto(container, items, emptyHTML, filterVal+'|'+JSON.stringify(state.settings.sort || '')+'|'+JSON.stringify(state.cf || ''));
   if(state.cards.some(hasNoPrice)) scheduleMissingPriceCheck();
@@ -6257,7 +6299,7 @@ function openDeckDetail(id){
         const miss = deckMissingCards(deck).reduce(function(a,x){ return a+x.missing; }, 0);
         return '<div class="deck-tools">'+
           (deck.cards.length ? '<button class="btn btn-primary" id="deckPlaytestBtn">'+icon('cards',15)+' Mano de prueba</button>' : '')+
-          (miss ? '<button class="btn btn-secondary" id="deckMissingToWishBtn">'+icon('star',14)+' Añadir las que me faltan a deseos ('+miss+')</button>' : '')+
+
         '</div>';
       })()+
       '<div id="deckCardsList">'+deckCardsListHTML(deck)+'</div>'+
@@ -7649,7 +7691,7 @@ async function importCSVFile(file){
   toast(summary, 3600);
 }
 async function wipeAll(){
-  if(!confirm('Esto borrará TODA tu colección, mazos, carpetas y lista de deseos de este dispositivo.'+(backupIsOverdue()?'\n\nNo tienes una copia de seguridad reciente: te recomendamos crear una antes (Ajustes → Copia de seguridad).':'')+'\n\n¿Continuar?')) return;
+  if(!confirm('Esto borrará TODA tu colección, mazos y carpetas de este dispositivo.'+(backupIsOverdue()?'\n\nNo tienes una copia de seguridad reciente: te recomendamos crear una antes (Ajustes → Copia de seguridad).':'')+'\n\n¿Continuar?')) return;
   if(!confirm('Confirma otra vez: se perderán todos los datos guardados aquí. ¿Seguro?')) return;
   await dbClear('cards'); await dbClear('decks'); await dbClear('binders'); await dbClear('wishlist'); await dbClear('valueHistory');
   state.cards = []; state.decks = []; state.binders = []; state.wishlist = []; historyTotalsCache = []; historyItemsCache.clear();
@@ -8550,7 +8592,7 @@ async function cheapestPrinting(name, cur){
   if(!b) return {cur: cur, price: null, at: Date.now()};
   return {cur: cur, price: b.price, foil: b.foil, set: b.c.set, setName: b.c.set_name, num: b.c.collector_number, rarity: b.c.rarity, at: Date.now()};
 }
-function renderWishAlertDot(){
+function renderWishAlertDot(){ return; // no wish list since Finanzas
   const tab = document.querySelector('.tab-btn[data-tab="wishlist"]');
   if(!tab) return;
   const on = state.tab !== 'wishlist' && state.wishlist.some(function(w){ return w.alertSeen === false && wishAlertActive(w); });
@@ -8565,7 +8607,7 @@ function markWishAlertsSeen(){
   renderWishAlertDot();
 }
 let wishAlertRunning = false;
-async function checkWishAlerts(force){
+async function checkWishAlerts(force){ return; // no wish list since Finanzas
   if(wishAlertRunning || navigator.onLine === false) return;
   const due = state.wishlist.filter(function(w){ return w.alert && (force || !w.low || w.low.cur !== w.alert.cur || Date.now() - (w.low.at || 0) > WISH_ALERT_STALE_MS); });
   if(!due.length) return;
@@ -8674,7 +8716,7 @@ async function openWishAlertSheet(id){
   showLow(low || (w.low && w.low.cur === cur ? w.low : null));
 }
 let wishPriceRefreshRunning = false;
-async function refreshWishlistPricesIfStale(){
+async function refreshWishlistPricesIfStale(){ return; // no wish list since Finanzas
   if(wishPriceRefreshRunning) return;
   const stale = state.wishlist.filter(function(w){ return !w.pricesAt || (Date.now() - w.pricesAt) > DAY_MS; });
   if(!stale.length){ checkWishAlerts(); return; }
@@ -8970,7 +9012,7 @@ function openAbout(){
         '<p>Los datos, las imágenes y los precios de las cartas vienen de <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a>. Terreta TCG no está creada, respaldada ni afiliada con Scryfall.</p>'+
         '<p>Las ilustraciones recortadas llevan al lado el nombre de su artista. Los precios (Cardmarket y TCGplayer, a través de Scryfall) son orientativos y pueden ir con un día de retraso.</p></div>'+
       '<div class="ab-card"><h3>Privacidad</h3>'+
-        '<p>Todo lo que guardas —colección, mazos, carpetas, deseos, partidas y jugadores— se queda en este dispositivo. No hay cuentas, ni analítica, ni publicidad.</p>'+
+        '<p>Todo lo que guardas —colección, mazos, carpetas, partidas y jugadores— se queda en este dispositivo. No hay cuentas, ni analítica, ni publicidad.</p>'+
         '<p>La app se conecta a Scryfall para buscar cartas, imágenes y precios. Solo si usas el escáner descarga el lector de texto; la imagen de la cámara se procesa en el propio móvil y no se envía a ningún sitio.</p>'+
         '<p><a href="./privacidad.html" target="_blank" rel="noopener">Política de privacidad completa</a></p></div>'+
       '<div class="ab-card"><h3>Licencias de terceros</h3><ul class="ab-lic">'+lic.map(function(x){ return '<li><b>'+esc(x[0])+'</b><span>'+esc(x[1])+'</span></li>'; }).join('')+'</ul>'+
@@ -10083,8 +10125,267 @@ function bindLifeChart(box, g){
   hit.addEventListener('pointerleave', leave);
 }
 
+/* ---------- Finanzas ----------
+   Mercado: the Cardmarket prices (€, via Scryfall) of every card are saved once a day by the GitHub task
+   (branch «datos»); it publishes finanzas/mercado.json with the biggest rises and falls since yesterday,
+   in 7 and in 30 days, normal and foil. Downloaded at most every 3 hours and kept on the device, so it
+   also works offline. Cards you own are marked: that exact printing (gold edge + «Tienes ×N») or another
+   printing of the same card («Otra edición»).
+   Mi colección: how your own cards moved, from the daily snapshots this app already keeps. */
+const FIN_URL = './finanzas/mercado.json';
+const FIN_PERIODS = [{key: 'd1', days: 1, label: 'Desde ayer', since: 'desde ayer'}, {key: 'd7', days: 7, label: '7 días', since: 'en 7 días'}, {key: 'd30', days: 30, label: '30 días', since: 'en 30 días'}];
+const FIN_FORMAT_NAMES = {standard: 'Standard', pioneer: 'Pioneer', modern: 'Modern', legacy: 'Legacy', vintage: 'Vintage', commander: 'Commander', pauper: 'Pauper'};
+const FIN_PAGE = 60;
+const FIN = {view: 'market', period: 'd1', finish: 'normal', dir: 'sube', data: null, status: 'idle', loading: null, shown: FIN_PAGE, own: null, ownRev: -1, mine: null};
+function finFilters(){ return Object.assign({fmt: '', minPrice: 0, minPct: 4, minDiff: 1, sort: 'pct', mine: false}, state.settings.fin || {}); }
+function finFiltersActive(f){ return !!(f.fmt || f.minPrice || f.mine || f.minPct !== 4 || f.minDiff !== 1); }
+function finEur(c){ return fmtMoney(c / 100, 'EUR'); }
+function finPct(p){ return (p > 0 ? '+' : '−') + (Math.abs(p) >= 10 ? Math.round(Math.abs(p)) : Math.abs(p).toFixed(1).replace('.', ',')) + ' %'; }
+function finImg(id, size){ return 'https://cards.scryfall.io/' + (size || 'small') + '/front/' + id.charAt(0) + '/' + id.charAt(1) + '/' + id + '.jpg'; }
+function finDate(iso){ try{ return new Date(iso + 'T12:00:00').toLocaleDateString('es-ES', {day: 'numeric', month: 'short'}); }catch(e){ return iso; } }
+
+/* the market file: the copy kept on the device first, then a fresh one at most every 3 hours */
+function loadMarket(force){
+  if(FIN.loading) return FIN.loading;
+  FIN.loading = (async function(){
+    if(!FIN.data){ const kept = await hdbGet('mercado'); if(kept && kept.v === 1) FIN.data = kept; }
+    let last = 0; try{ last = +localStorage.getItem('terretaMercadoCheck') || 0; }catch(e){}
+    if(!force && FIN.data && Date.now() - last < 3 * 3600e3){ FIN.status = 'ok'; return; }
+    try{
+      const r = await fetch(FIN_URL + '?t=' + Date.now(), {cache: 'no-store'});
+      if(r.status === 404){ FIN.status = FIN.data ? 'ok' : 'missing'; return; }
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if(j && j.v === 1){ FIN.data = j; FIN.status = 'ok'; hdbPut('mercado', j); try{ localStorage.setItem('terretaMercadoCheck', String(Date.now())); }catch(e){} }
+    }catch(e){ FIN.status = FIN.data ? 'ok' : 'offline'; }
+  })().finally(function(){ FIN.loading = null; });
+  return FIN.loading;
+}
+/* what you own: by exact printing and by name */
+function finOwned(){
+  if(FIN.own && FIN.ownRev === dataRev) return FIN.own;
+  const byId = new Map(), byName = new Map();
+  state.cards.forEach(function(c){
+    const q = c.quantity || 0;
+    if(c.scryfallId){ const o = byId.get(c.scryfallId) || {qty: 0, foil: 0}; o.qty += q; if(c.foil) o.foil += q; byId.set(c.scryfallId, o); }
+    const k = nameKey(c.name); byName.set(k, (byName.get(k) || 0) + q);
+  });
+  FIN.own = {byId: byId, byName: byName}; FIN.ownRev = dataRev;
+  return FIN.own;
+}
+function finOwnInfo(id, name){
+  const own = finOwned(), ex = own.byId.get(id), all = own.byName.get(nameKey(name)) || 0;
+  return {exact: ex ? ex.qty : 0, foil: ex ? ex.foil : 0, other: all - (ex ? ex.qty : 0)};
+}
+/* market rows of the current period / finish / direction, filtered and sorted */
+function finMarketRows(){
+  const d = FIN.data, per = d && d.periodos && d.periodos[FIN.period];
+  if(!per) return null;
+  const f = finFilters(), bit = f.fmt ? (d.formatos || []).indexOf(f.fmt) : -1, sign = FIN.dir === 'sube' ? 1 : -1;
+  const rows = [];
+  ((per[FIN.finish] || {})[FIN.dir] || []).forEach(function(e){
+    const c = d.cartas[e[0]]; if(!c) return;
+    const o = e[1], n = e[2], diff = n - o, pct = o > 0 ? diff / o * 100 : 0;
+    if(Math.abs(pct) < f.minPct || Math.abs(diff) < f.minDiff * 100 - 0.5 || n < f.minPrice * 100 - 0.5) return;
+    if(bit >= 0 && !(c[7] & (1 << bit))) return;
+    const own = finOwnInfo(c[0], c[1]);
+    if(f.mine && !own.exact && !own.other) return;
+    rows.push({ci: e[0], id: c[0], name: c[1], set: c[2], cn: c[3], rarity: c[4], cm: c[8], o: o, n: n, diff: diff, pct: pct, own: own});
+  });
+  rows.sort(f.sort === 'eur' ? function(a, b){ return (b.diff - a.diff) * sign; } : function(a, b){ return (b.pct - a.pct) * sign; });
+  return rows;
+}
+/* your own cards: price now against the day the app saved closest to N days ago */
+async function finMineModel(){
+  const today = localDateKey();
+  await prepareValueHistory().catch(function(){});
+  const days = (FIN_PERIODS.find(function(p){ return p.key === FIN.period; }) || FIN_PERIODS[0]).days;
+  const target = localDateKey(new Date(Date.now() - days * DAY_MS));
+  const withItems = historyTotalsCache.filter(function(h){ return h.date < today && h.hasItems !== false; }).map(function(h){ return h.date; });
+  if(!withItems.length) return {empty: true};
+  let base = null;
+  withItems.forEach(function(dk){ if(dk <= target) base = dk; });
+  const exact = !!base;
+  if(!base) base = withItems[0];
+  const snaps = await loadHistorySnaps([base]);
+  const snap = snaps[base];
+  if(!snap || !snap.items) return {empty: true};
+  const rows = [];
+  let total = 0;
+  state.cards.forEach(function(c){
+    const then = snap.items[c.id]; if(!then) return;
+    const p0 = then[0], p1 = itemPrice(c, 'EUR');
+    if(p0 == null || p1 == null) return;
+    const d = p1 - p0; total += d * (then[2] || c.quantity);
+    if(Math.abs(d) < 0.01) return;
+    rows.push({item: c, id: c.scryfallId, name: c.name, set: c.setCode, cn: c.collectorNumber, rarity: c.rarity, o: Math.round(p0 * 100), n: Math.round(p1 * 100), diff: Math.round(d * 100), pct: p0 > 0 ? d / p0 * 100 : 0, qty: c.quantity, impact: d * c.quantity});
+  });
+  return {base: base, exact: exact, rows: rows, total: total};
+}
+function finRowHTML(r, mine){
+  const up = r.diff > 0, own = r.own;
+  const ownCls = !mine && own && own.exact ? ' fin-owned' : !mine && own && own.other ? ' fin-owned-other' : '';
+  const img = r.id ? '<img class="card-thumb" src="' + esc(finImg(r.id)) + '" alt="" loading="lazy">' : '<div class="card-thumb card-thumb-empty">' + icon('image', 14) + '</div>';
+  let badges = '';
+  if(mine) badges = '<span class="badge">×' + r.qty + (r.item.foil ? ' · foil' : '') + '</span>';
+  else if(own && own.exact) badges = '<span class="badge fin-own-badge">' + icon('check', 10) + ' Tienes ×' + own.exact + (own.foil ? ' (' + own.foil + ' foil)' : '') + '</span>';
+  else if(own && own.other) badges = '<span class="badge fin-other-badge">Otra edición ×' + own.other + '</span>';
+  const sub = mine ? (up ? '+' : '−') + fmtMoney(Math.abs(r.impact), 'EUR') + ' en total' : (up ? '+' : '−') + finEur(Math.abs(r.diff));
+  return '<div class="fin-row' + ownCls + '" data-fin-id="' + esc(r.id || '') + '"' + (mine ? ' data-fin-item="' + esc(r.item.id) + '"' : ' data-fin-ci="' + r.ci + '"') + '>' +
+    img +
+    '<div class="card-info">' +
+      '<div class="card-name"><span class="nm">' + esc(r.name) + '</span></div>' +
+      '<div class="fin-meta">' + setIconSpanHTML(r.set, r.rarity) + '<span>' + esc(String(r.set || '').toUpperCase()) + ' #' + esc(r.cn || '') + '</span>' + badges + '</div>' +
+      '<div class="fin-prices"><s>' + finEur(r.o) + '</s> → <b>' + finEur(r.n) + '</b></div>' +
+    '</div>' +
+    '<div class="fin-change ' + (up ? 'up' : 'down') + '"><span class="fin-pill">' + finPct(r.pct) + '</span><small>' + sub + '</small></div>' +
+  '</div>';
+}
+function finSegHTML(id, items, active){
+  return '<div class="segmented fin-seg" id="' + id + '" role="group">' + items.map(function(it){ return '<button type="button" data-v="' + it[0] + '"' + (it[0] === active ? ' class="active"' : '') + '>' + it[1] + '</button>'; }).join('') + '</div>';
+}
+async function renderFinance(){
+  const body = document.getElementById('financeBody'); if(!body) return;
+  const f = finFilters();
+  const per = FIN_PERIODS.find(function(p){ return p.key === FIN.period; }) || FIN_PERIODS[0];
+  let head = finSegHTML('finViewSeg', [['market', icon('trendUp', 14) + ' Mercado'], ['mine', icon('book', 14) + ' Mi colección']], FIN.view) +
+    finSegHTML('finPeriodSeg', FIN_PERIODS.map(function(p){ return [p.key, p.label]; }), FIN.period);
+  head += '<div class="fin-row2">' + finSegHTML('finDirSeg', [['sube', icon('trendUp', 13) + ' Suben'], ['baja', icon('trendDown', 13) + ' Bajan']], FIN.dir) +
+    (FIN.view === 'market' ? finSegHTML('finFinishSeg', [['normal', 'Normal'], ['foil', 'Foil']], FIN.finish) : '') + '</div>';
+  let list = '', src = '';
+  if(FIN.view === 'market'){
+    if(!FIN.data && FIN.status === 'idle'){ loadMarket().then(renderFinance); }
+    const d = FIN.data;
+    if(!d){
+      list = FIN.status === 'idle' || FIN.loading ? '<div class="fin-note">Cargando el mercado…</div>'
+        : FIN.status === 'missing' ? emptyStateHTML('trendUp', 'Tu web aún no tiene los datos del mercado.<br>Se generan cada día con la tarea de GitHub «Datos de la app» (actualiza el archivo huellas.yml).')
+        : emptyStateHTML('trendUp', 'No se han podido descargar los datos del mercado. Comprueba la conexión.', '<button class="btn btn-secondary" id="finRetry">Reintentar</button>');
+    } else {
+      const p = d.periodos && d.periodos[FIN.period];
+      src = 'Cardmarket · € · ' + finDate(d.fecha) + (p ? ' · comparado con el ' + finDate(p.desde) : '');
+      if(!p){
+        const ready = new Date(Date.parse(d.inicio + 'T12:00:00') + per.days * DAY_MS).toISOString().slice(0, 10);
+        list = emptyStateHTML('clock', 'Los precios se guardan desde el ' + finDate(d.inicio) + '.<br>Los cambios ' + per.since + ' estarán a partir del ' + finDate(ready) + '.');
+      } else {
+        const rows = finMarketRows();
+        list = rows.length ? rows.slice(0, FIN.shown).map(function(r){ return finRowHTML(r, false); }).join('') +
+            (rows.length > FIN.shown ? '<button class="btn btn-ghost btn-block" id="finMore">Ver más (' + (rows.length - FIN.shown) + ')</button>' : '')
+          : emptyStateHTML('sliders', 'Ninguna carta cumple los filtros.', finFiltersActive(f) ? '<button class="btn btn-secondary" id="finReset">Quitar filtros</button>' : '');
+      }
+    }
+  } else {
+    const m = FIN.mine && FIN.mine.period === FIN.period && FIN.mine.rev === dataRev ? FIN.mine.model : null;
+    if(!m){
+      list = '<div class="fin-note">Calculando…</div>';
+      finMineModel().then(function(model){ FIN.mine = {period: FIN.period, rev: dataRev, model: model}; if(state.tab === 'finance' && FIN.view === 'mine') renderFinance(); });
+    } else if(m.empty){
+      list = emptyStateHTML('clock', 'Aún no hay historial de tu colección.<br>La app guarda el valor de tus cartas cada día que la abres: vuelve mañana.');
+    } else {
+      const sign = FIN.dir === 'sube' ? 1 : -1;
+      const rows = m.rows.filter(function(r){ return r.diff * sign > 0; }).sort(f.sort === 'eur' ? function(a, b){ return (b.impact - a.impact) * sign; } : function(a, b){ return (b.pct - a.pct) * sign; });
+      src = 'Tu colección · ' + (m.exact ? '' : 'desde el ') + 'comparado con el ' + finDate(m.base) + ' · <b class="' + (m.total >= 0 ? 'fin-pos' : 'fin-neg') + '">' + (m.total >= 0 ? '+' : '−') + fmtMoney(Math.abs(m.total), 'EUR') + '</b>';
+      list = rows.length ? rows.slice(0, FIN.shown).map(function(r){ return finRowHTML(r, true); }).join('') + (rows.length > FIN.shown ? '<button class="btn btn-ghost btn-block" id="finMore">Ver más (' + (rows.length - FIN.shown) + ')</button>' : '')
+        : emptyStateHTML('check', FIN.dir === 'sube' ? 'Ninguna de tus cartas ha subido en este periodo.' : 'Ninguna de tus cartas ha bajado en este periodo.');
+    }
+  }
+  const chips = [];
+  if(FIN.view === 'market'){
+    if(f.fmt) chips.push(FIN_FORMAT_NAMES[f.fmt] || f.fmt);
+    if(f.minPrice) chips.push('Desde ' + fmtMoney(f.minPrice, 'EUR'));
+    if(f.minPct !== 4) chips.push('≥ ' + f.minPct + ' %');
+    if(f.minDiff !== 1) chips.push('≥ ' + fmtMoney(f.minDiff, 'EUR'));
+    if(f.mine) chips.push('Solo las que tengo');
+  }
+  body.innerHTML = head + '<div class="fin-src">' + (src || '&nbsp;') + '</div>' +
+    (chips.length ? '<div class="fin-chips">' + chips.map(function(c){ return '<span class="badge">' + esc(c) + '</span>'; }).join('') + '</div>' : '') +
+    '<div class="fin-list">' + list + '</div>';
+  const fb = document.getElementById('finFilterBtn'); if(fb) fb.classList.toggle('has-filters', FIN.view === 'market' && finFiltersActive(f));
+}
+function openFinFilters(){
+  const f = finFilters();
+  const opt = function(list, cur, fmt){ return list.map(function(v){ return '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + fmt(v) + '</option>'; }).join(''); };
+  openModal('<h3 class="modal-title">' + icon('sliders', 20) + ' Filtrar el mercado</h3>' +
+    '<div class="field"><label for="finFmt">Formato</label><select id="finFmt" class="text-input"><option value="">Todos</option>' + Object.keys(FIN_FORMAT_NAMES).map(function(k){ return '<option value="' + k + '"' + (f.fmt === k ? ' selected' : '') + '>' + FIN_FORMAT_NAMES[k] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="fin-grid2">' +
+      '<div class="field"><label for="finMinPrice">Precio mínimo</label><select id="finMinPrice" class="text-input">' + opt([0, 0.5, 1, 2, 5, 10, 20, 50], f.minPrice, function(v){ return v ? fmtMoney(v, 'EUR') : 'Cualquiera'; }) + '</select></div>' +
+      '<div class="field"><label for="finMinPct">Cambio mínimo</label><select id="finMinPct" class="text-input">' + opt([2, 4, 10, 25, 50], f.minPct, function(v){ return v + ' %'; }) + '</select></div>' +
+      '<div class="field"><label for="finMinDiff">Diferencia mínima</label><select id="finMinDiff" class="text-input">' + opt([0.1, 0.5, 1, 2, 5, 10], f.minDiff, function(v){ return fmtMoney(v, 'EUR'); }) + '</select></div>' +
+      '<div class="field"><label>Ordenar por</label>' + finSegHTML('finSortSeg', [['pct', '%'], ['eur', '€']], f.sort) + '</div>' +
+    '</div>' +
+    '<div class="toggle-row"><span class="srlabel">Solo las que tengo</span><label class="switch"><input type="checkbox" id="finMine"' + (f.mine ? ' checked' : '') + '><span class="track"></span><span class="thumb"></span></label></div>' +
+    '<div class="btn-row"><button class="btn btn-ghost" id="finFReset">Restablecer</button><button class="btn btn-primary" id="finFApply" style="flex:1;">Aplicar</button></div>');
+  let sort = f.sort;
+  document.querySelectorAll('#finSortSeg button').forEach(function(b){ b.addEventListener('click', function(){ sort = b.dataset.v; document.querySelectorAll('#finSortSeg button').forEach(function(x){ x.classList.toggle('active', x === b); }); }); });
+  document.getElementById('finFReset').addEventListener('click', function(){ state.settings.fin = {}; saveSettings(); FIN.shown = FIN_PAGE; closeModal(); renderFinance(); });
+  document.getElementById('finFApply').addEventListener('click', function(){
+    state.settings.fin = {fmt: document.getElementById('finFmt').value, minPrice: +document.getElementById('finMinPrice').value, minPct: +document.getElementById('finMinPct').value,
+      minDiff: +document.getElementById('finMinDiff').value, sort: sort, mine: document.getElementById('finMine').checked};
+    saveSettings(); FIN.shown = FIN_PAGE; closeModal(); renderFinance();
+  });
+}
+function openFinCard(id, ci, itemId){
+  const d = FIN.data, c = ci != null && d ? d.cartas[ci] : null, item = itemId ? state.cards.find(function(x){ return x.id === itemId; }) : null;
+  const name = c ? c[1] : item ? item.name : '', set = c ? c[2] : item ? item.setCode : '', cn = c ? c[3] : item ? item.collectorNumber : '';
+  const setName = (d && d.sets && d.sets[set]) || (item && item.setName) || String(set).toUpperCase();
+  const cm = c ? c[8] : 0;
+  const own = finOwnInfo(id, name);
+  // this card in every period of the market file
+  const lines = [];
+  if(d && d.periodos && id){
+    FIN_PERIODS.forEach(function(p){
+      const per = d.periodos[p.key]; if(!per) return;
+      ['normal', 'foil'].forEach(function(fin){
+        ['sube', 'baja'].forEach(function(dir){
+          ((per[fin] || {})[dir] || []).forEach(function(e){
+            if(d.cartas[e[0]] && d.cartas[e[0]][0] === id){ const pct = (e[2] - e[1]) / e[1] * 100; lines.push('<tr><td>' + p.label + (fin === 'foil' ? ' · foil' : '') + '</td><td>' + finEur(e[1]) + ' → ' + finEur(e[2]) + '</td><td class="' + (pct > 0 ? 'fin-pos' : 'fin-neg') + '">' + finPct(pct) + '</td></tr>'); }
+          });
+        });
+      });
+    });
+  }
+  const cmUrl = cm ? 'https://www.cardmarket.com/es/Magic/Products?idProduct=' + cm : 'https://www.cardmarket.com/es/Magic/Products/Search?searchString=' + encodeURIComponent(name);
+  openModal('<div class="fin-card">' + (id ? '<img src="' + esc(finImg(id, 'normal')) + '" alt="">' : '') +
+      '<h3 class="modal-title" style="justify-content:center; text-align:center; margin-bottom:.2rem;">' + esc(name) + '</h3>' +
+      '<div class="fin-card-set">' + setIconSpanHTML(set, c ? c[4] : item && item.rarity) + esc(setName) + ' · #' + esc(cn) + '</div>' +
+      (own.exact ? '<div class="fin-card-own">' + icon('check', 13) + ' Tienes ' + own.exact + ' de esta edición' + (own.other ? ' y ' + own.other + ' de otras' : '') + '</div>' : own.other ? '<div class="fin-card-own other">Tienes ' + own.other + ' de otra edición</div>' : '') +
+      (lines.length ? '<table class="vh-table fin-table">' + lines.join('') + '</table>' : '') +
+    '</div>' +
+    '<div class="btn-row"><a class="btn btn-secondary" style="flex:1; justify-content:center; text-decoration:none;" href="' + esc(cmUrl) + '" target="_blank" rel="noopener">' + icon('exportOut', 14) + ' Ver en Cardmarket</a>' +
+    (id ? '<button class="btn btn-primary" id="finAddBtn" style="flex:1;">' + icon('plus', 14) + ' Añadir</button>' : '') + '</div>');
+  const add = document.getElementById('finAddBtn');
+  if(add) add.addEventListener('click', async function(){
+    add.disabled = true;
+    const r = await scryCollectionBatch([{key: 'k', ident: {id: id}}]);
+    const card = r && r.k;
+    if(!card){ add.disabled = false; toast('No se ha podido conectar con Scryfall.'); return; }
+    closeModalThen(function(){ openAddDetailsModal(card); });
+  });
+}
+function bindFinance(){
+  const panel = document.querySelector('.tab-panel[data-tab="finance"]');
+  document.getElementById('finFilterBtn').innerHTML = icon('sliders', 16);
+  document.getElementById('finFilterBtn').addEventListener('click', openFinFilters);
+  panel.addEventListener('click', function(e){
+    const seg = e.target.closest('.fin-seg button');
+    if(seg && seg.closest('#financeBody')){
+      const id = seg.parentElement.id, v = seg.dataset.v;
+      if(id === 'finViewSeg') FIN.view = v; else if(id === 'finPeriodSeg') FIN.period = v; else if(id === 'finDirSeg') FIN.dir = v; else if(id === 'finFinishSeg') FIN.finish = v; else return;
+      FIN.shown = FIN_PAGE; renderFinance(); return;
+    }
+    if(e.target.closest('#finMore')){ FIN.shown += FIN_PAGE * 2; renderFinance(); return; }
+    if(e.target.closest('#finRetry')){ loadMarket(true).then(renderFinance); renderFinance(); return; }
+    if(e.target.closest('#finReset')){ state.settings.fin = {}; saveSettings(); renderFinance(); return; }
+    const row = e.target.closest('.fin-row');
+    if(row) openFinCard(row.dataset.finId, row.dataset.finCi != null ? +row.dataset.finCi : null, row.dataset.finItem || null);
+  });
+}
+function showFinance(){
+  renderFinance();
+  loadMarket().then(function(){ if(state.tab === 'finance') renderFinance(); });
+}
+
 /* ---------- Tabs & init ---------- */
-const TAB_ORDER = ['collection','scan','decks','games','wishlist','binders','settings'];
+const TAB_ORDER = ['collection','scan','decks','games','finance','binders','settings'];
 // we manage scroll per tab ourselves; the browser's own restore on back/forward fights it
 try{ history.scrollRestoration = 'manual'; }catch(e){}
 const tabScroll = {};
@@ -10129,6 +10430,7 @@ function switchTab(tab, fromNav){
   if(tab === 'games') renderGames();
   if(tab === 'binders' && document.getElementById('bindersList')._sig !== viewSig()) renderBinders();
   if(tab === 'wishlist'){ markWishAlertsSeen(); if(wishSel || document.getElementById('wishlistList')._sig !== viewSig()) renderWishlist(); refreshWishlistPricesIfStale(); }
+  if(tab === 'finance') showFinance();
   if(tab === 'settings') renderSettings();
   animateTabEnter(tab, prevTab);
   // each tab keeps its own scroll position
@@ -10147,8 +10449,8 @@ function switchTab(tab, fromNav){
 
 async function init(){
   document.querySelectorAll('.tab-btn').forEach(function(b, i){
-    const map = {collection:'book', scan:'camera', decks:'layers', games:'heart', wishlist:'star', binders:'folder', settings:'sliders'};
-    const labels = {collection:'Colección', scan:'Escanear', decks:'Mazos', games:'Partidas', wishlist:'Deseos', binders:'Carpetas', settings:'Ajustes'};
+    const map = {collection:'book', scan:'camera', decks:'layers', games:'heart', finance:'trendUp', binders:'folder', settings:'sliders'};
+    const labels = {collection:'Colección', scan:'Escanear', decks:'Mazos', games:'Partidas', finance:'Finanzas', binders:'Carpetas', settings:'Ajustes'};
     b.innerHTML = icon(map[b.dataset.tab],21) + '<span>' + labels[b.dataset.tab] + '</span>';
     b.addEventListener('click', function(){ switchTab(b.dataset.tab); });
   });
@@ -10344,7 +10646,7 @@ async function init(){
   });
   renderBackupStatus();
   requestPersistentStorage();
-  renderWishAlertDot();
+  bindFinance();
   /* backup reminder and the daily price refresh wait until the intro has finished, so they don't
      compete with it for the phone's CPU (immediate when there is no intro) */
   (window.__splashDone || Promise.resolve()).then(function(){
@@ -10441,6 +10743,9 @@ document.addEventListener('DOMContentLoaded', init);
 // which copies this block out of index.html (so updating index.html also updates the builder).
 // Writes huellas/huellas.bin (8 × uint32 per card face), huellas/indice.json (set, number, name of each one),
 // huellas/meta.json (version and date) and huellas/prueba.json (a check with photo-like copies of real cards).
+// Also keeps a daily copy of every Cardmarket price (€, via Scryfall) in HB_HIST/historial/ (the "datos"
+// branch) and writes finanzas/mercado.json: the cards whose price rose or fell most since yesterday, in 7
+// and in 30 days, normal and foil.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -10459,6 +10764,9 @@ const CACHE = process.env.HB_CACHE || '.huellas-cache/cache.json';
 const HEADERS = { 'User-Agent': 'TerretaTCG-huellas/1.0', 'Accept': 'application/json;q=0.9,*/*;q=0.8' };
 const CONCURRENCY = +(process.env.HB_CONCURRENCY || 12);
 const SELFTEST = +(process.env.HB_SELFTEST == null ? 150 : process.env.HB_SELFTEST);
+const HIST = process.env.HB_HIST || '.datos';
+const FIN = process.env.HB_FIN || 'finanzas';
+const TODAY = process.env.HB_TODAY || new Date().toISOString().slice(0, 10);
 
 // the exact same fingerprint code the app runs
 const html = fs.readFileSync(process.env.HB_INDEX || 'index.html', 'utf8');
@@ -10493,8 +10801,17 @@ async function pool(items, n, fn) {
 // 1. every paper printing: Scryfall's default bulk file (one per printing; English when it exists),
 //    or, if its download link can't be found, the same list page by page from the search API
 const faces = [], seenKey = new Set();
+const prices = new Map();
+const FORMATS = ['standard', 'pioneer', 'modern', 'legacy', 'vintage', 'commander', 'pauper'];
+const cents = (v) => (v == null || v === '' || isNaN(+v) ? null : Math.round(+v * 100));
 function addCard(c) {
   if (!c || c.object === 'error' || c.digital || c.oversized || c.layout === 'art_series') return;
+  const pr = c.prices || {}, e = cents(pr.eur), f = cents(pr.eur_foil);
+  if ((e != null || f != null) && !prices.has(c.id)) {
+    const lg = c.legalities || {};
+    prices.set(c.id, { e, f, info: [c.name, c.set, c.collector_number, c.rarity || '', c.set_type || '', c.reserved ? 1 : 0,
+      FORMATS.reduce((m, k, i) => m | (lg[k] === 'legal' || lg[k] === 'restricted' ? 1 << i : 0), 0), c.cardmarket_id || 0], setName: c.set_name || c.set });
+  }
   if (c.image_status === 'missing' || c.image_status === 'placeholder') return;
   const list = c.image_uris && c.image_uris.small ? [c.image_uris.small]
     : (c.card_faces || []).map((f) => f.image_uris && f.image_uris.small).filter(Boolean);
@@ -10567,7 +10884,62 @@ if (bl) {
   try { console.log('bulk file', bl.link); await streamBulk(bl.link, bl.item); viaBulk = faces.length > +(process.env.HB_MIN_BULK || 1000); }
   catch (e) { console.log('bulk file failed:', e.message); }
 }
-if (!viaBulk) { console.log('using the search API instead'); faces.length = 0; seenKey.clear(); await searchAll(); }
+if (!viaBulk) { console.log('using the search API instead'); faces.length = 0; seenKey.clear(); prices.clear(); await searchAll(); }
+
+// 1b. prices: today's copy into the history, then the biggest rises and falls against 1, 7 and 30 days ago
+try {
+  const hdir = path.join(HIST, 'historial');
+  fs.mkdirSync(hdir, { recursive: true });
+  const ids = [...prices.keys()];
+  fs.writeFileSync(path.join(hdir, TODAY + '.json.gz'), zlib.gzipSync(JSON.stringify({ fecha: TODAY, id: ids, e: ids.map((k) => prices.get(k).e), f: ids.map((k) => prices.get(k).f) })));
+  const dayMs = 86400000, tday = Date.parse(TODAY + 'T00:00:00Z');
+  const dates = fs.readdirSync(hdir).map((n) => (n.match(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/) || [])[1]).filter(Boolean).sort();
+  dates.filter((d) => tday - Date.parse(d + 'T00:00:00Z') > 40 * dayMs).forEach((d) => fs.unlinkSync(path.join(hdir, d + '.json.gz')));
+  const past = dates.filter((d) => d < TODAY && tday - Date.parse(d + 'T00:00:00Z') <= 40 * dayMs);
+  const pickBase = (days, slack) => {
+    let best = null, bd = 1e9;
+    past.forEach((d) => { const off = Math.abs((tday - Date.parse(d + 'T00:00:00Z')) / dayMs - days); if (off <= slack && off < bd) { bd = off; best = d; } });
+    return best;
+  };
+  const used = new Map(), cardsOut = [], setNames = {};
+  const ref = (id) => {
+    if (!used.has(id)) { const p = prices.get(id); used.set(id, cardsOut.length); cardsOut.push([id].concat(p.info)); setNames[p.info[1]] = p.setName; }
+    return used.get(id);
+  };
+  const periodos = {};
+  for (const [key, days, slack] of [['d1', 1, 2], ['d7', 7, 2], ['d30', 30, 4]]) {
+    const base = pickBase(days, slack);
+    if (!base) { periodos[key] = null; continue; }
+    const old = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(hdir, base + '.json.gz'))));
+    const oldE = new Map(), oldF = new Map();
+    old.id.forEach((id, i) => { if (old.e[i] != null) oldE.set(id, old.e[i]); if (old.f[i] != null) oldF.set(id, old.f[i]); });
+    const per = { desde: base };
+    for (const [fin, oldMap, field] of [['normal', oldE, 'e'], ['foil', oldF, 'f']]) {
+      const rows = [];
+      prices.forEach((p, id) => {
+        const o = oldMap.get(id), n = p[field];
+        if (o == null || n == null || o <= 0) return;
+        const d = n - o, pct = d / o;
+        if (Math.max(o, n) < 20 || Math.abs(d) < 10 || Math.abs(pct) < 0.02) return;
+        rows.push({ id, o, n, d, pct });
+      });
+      const pick = (list, by, n) => list.slice().sort(by).slice(0, n);
+      const lists = {};
+      for (const [dir, sign] of [['sube', 1], ['baja', -1]]) {
+        const side = rows.filter((r) => r.d * sign > 0), keep = new Set();
+        pick(side, (x, y) => (y.d - x.d) * sign, 200).forEach((r) => keep.add(r));
+        for (const tier of [0, 100, 500, 2000]) pick(side.filter((r) => r.o >= tier), (x, y) => (y.pct - x.pct) * sign, 150).forEach((r) => keep.add(r));
+        lists[dir] = [...keep].sort((x, y) => (y.pct - x.pct) * sign).map((r) => [ref(r.id), r.o, r.n]);
+      }
+      per[fin] = lists;
+    }
+    periodos[key] = per;
+    console.log('market', key, 'since', base, 'normal', per.normal.sube.length + '/' + per.normal.baja.length, 'foil', per.foil.sube.length + '/' + per.foil.baja.length);
+  }
+  fs.mkdirSync(FIN, { recursive: true });
+  fs.writeFileSync(path.join(FIN, 'mercado.json'), JSON.stringify({ v: 1, fecha: TODAY, inicio: past[0] || TODAY, moneda: 'EUR', formatos: FORMATS, sets: setNames, cartas: cardsOut, periodos }));
+  console.log('prices', prices.size, 'history days', past.length + 1);
+} catch (e) { console.log('market data failed:', e.message); }
 console.log('card faces', faces.length);
 
 // 2. keep last week's order (small git diffs), new printings at the end
@@ -10625,7 +10997,8 @@ if (prevMeta.id === sum) {
 console.log('fingerprints', final.length, 'failed', failed, 'id', sum);
 
 // 5. check: photo-like copies (turned, smaller, on a background, blurred, re-compressed) of real cards
-if (SELFTEST > 0) {
+const tuesday = new Date(TODAY + 'T12:00:00Z').getUTCDay() === 2;
+if (SELFTEST > 0 && (prevMeta.id !== sum || tuesday || process.env.HB_FORCE_TEST)) {
   const db = new Uint32Array(bin.buffer, bin.byteOffset, bin.length / 4);
   let s = 0x9e3779b9 ^ final.length; const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   const sample = [];
