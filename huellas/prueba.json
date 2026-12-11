@@ -1,5 +1,5 @@
 {
- "fecha": "2026-12-10",
+ "fecha": "2026-12-11",
  "hv": 1,
  "cartas": 108386,
  "pruebas": 150,
@@ -17,7 +17,7 @@
   "p05": 64,
   "p50": 76
  },
- "msPorFoto": 86,
+ "msPorFoto": 142,
  "fallos": [
   "sld|2828|0 sin reconocer d=78",
   "pza|13|0 sin reconocer d=82",
