@@ -317,6 +317,8 @@
   .pst-main{flex:1; min-width:0;}
   .pst-name{font-family:var(--font-display); font-size:.95rem; line-height:1.2;}
   .pst-name b{font-family:var(--font-body); font-weight:700; font-size:.82rem; color:var(--accent-strong); margin-right:.25rem;}
+  .pst-foil{border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); font:inherit; font-size:.68rem; border-radius:999px; padding:1px 8px; display:inline-flex; align-items:center; gap:3px; cursor:pointer; margin-left:auto;}
+  .pst-foil.on{background:linear-gradient(120deg, #f6d365, #fda085 30%, #a1c4fd 65%, #c2e9fb); color:#2a1d05; border-color:transparent; font-weight:600;}
   .pst-meta{display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin-top:.2rem; font-size:.72rem; color:var(--ink-soft); font-family:var(--font-mono);}
   .pst-note{margin-top:.35rem; font-size:.76rem; line-height:1.35; color:var(--ink-soft);}
   .pst-row.st-pick .pst-note{color:var(--warn);} .pst-row.st-missing .pst-note{color:var(--danger);}
@@ -687,6 +689,19 @@
   .fin-card-own{display:inline-flex; align-items:center; gap:.3rem; font-size:.78rem; font-weight:600; color:#1f1606; background:var(--own); padding:.2rem .7rem; border-radius:999px; margin-bottom:.4rem;}
   .fin-card-own.other{background:transparent; color:var(--own); border:1px dashed var(--own);}
   .fin-table{text-align:left;}
+  .fin-meta button.badge{font-family:var(--font-mono); font-size:.63rem; line-height:1.5; cursor:pointer; border:none;}
+  .fin-meta button.badge.fin-other-badge{border:1px dashed var(--own);}
+  .fin-meta button.badge svg{flex:none;}
+  .fin-help{font-size:.7rem; color:var(--ink-soft); margin-top:.35rem; line-height:1.4;}
+  .fin-own-list{text-align:left; margin:.4rem 0 .6rem; border:1px solid var(--line); border-radius:var(--radius-m); overflow:hidden;}
+  .fin-own-title{font-size:.7rem; color:var(--ink-soft); padding:.45rem .7rem; background:var(--surface-2); text-transform:uppercase; letter-spacing:.04em;}
+  .fin-own-item{display:flex; align-items:center; gap:.6rem; width:100%; padding:.5rem .7rem; border:none; border-top:1px solid var(--line); background:var(--surface); color:var(--ink); font:inherit; text-align:left; cursor:pointer;}
+  .fin-own-item.same{box-shadow:inset 3px 0 0 var(--own);}
+  .fin-own-item img, .fin-own-noimg{width:34px; height:47px; border-radius:4px; object-fit:cover; flex:none; background:var(--surface-2); display:flex; align-items:center; justify-content:center;}
+  .fin-own-txt{flex:1; min-width:0; display:flex; flex-direction:column; gap:1px;}
+  .fin-own-txt b{font-size:.78rem; font-family:var(--font-mono); display:flex; align-items:center; gap:.3rem;}
+  .fin-own-txt small{font-size:.7rem; color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .fin-own-price{font-family:var(--font-mono); font-size:.8rem; font-weight:600; color:var(--good); flex:none;}
   :root[data-glass] .fin-row{border-bottom:none; margin-bottom:.35rem; background:var(--glass-soft);}
   :root[data-glass] .fin-row.fin-owned{background:var(--own-soft);}
   .mover-row{display:flex; align-items:center; gap:.65rem; padding:.45rem .2rem; border-bottom:1px solid var(--line); cursor:pointer;}
@@ -4443,7 +4458,7 @@ function openEditCardModal(id){
     _pseudo: true, _item: item,
     image_uris: {small: item.imageSmall, normal: item.imageNormal || item.imageSmall},
     prices: {eur: item.prices.eur, eur_foil: item.prices.eurFoil, usd: item.prices.usd, usd_foil: item.prices.usdFoil},
-    finishes: item.finishes || (item.foil ? ['nonfoil','foil'] : (item.prices.eurFoil||item.prices.usdFoil ? ['nonfoil','foil'] : ['nonfoil']))
+    finishes: item.finishes || ['nonfoil','foil'] // not known yet (added before it was saved): let the user choose
   };
   openAddDetailsModal(pseudoCard, item);
 }
@@ -5249,6 +5264,7 @@ async function addScryCardsToCollection(items){
     });
     if(existing){
       existing.quantity += item.quantity;
+      if(card.finishes) existing.finishes = card.finishes;
       await dbPut('cards', existing);
     } else {
       const newItem = {
@@ -5258,7 +5274,7 @@ async function addScryCardsToCollection(items){
         cmc: card.cmc||0, typeLine: card.type_line||'', releasedAt: card.released_at||null,
         imageSmall: face.image, imageNormal: face.imageNormal||face.image, prices: prices,
         foil: item.foil, condition: item.condition, lang: item.lang, quantity: item.quantity, binderId: item.binderId,
-        imageBack: faceBackUrl(card), manaCost: cardManaCost(card), addedAt: Date.now()
+        imageBack: faceBackUrl(card), manaCost: cardManaCost(card), addedAt: Date.now(), finishes: card.finishes || null
       };
       await dbPut('cards', newItem);
       state.cards.push(newItem);
@@ -5406,7 +5422,7 @@ function renderPasteInput(){
       '<div class="paste-actions">'+
         (navigator.clipboard && navigator.clipboard.readText ? '<button class="btn btn-secondary" id="pasteClipBtn">'+icon('paste',16)+' Pegar</button>' : '<span></span>')+
         '<button class="btn btn-primary" id="pasteGoBtn">'+icon('search',16)+' Buscar cartas</button></div>'+
-      '<div class="paste-examples">También entiende <code>Sol Ring (C21) 263</code> para una edición concreta y <code>*F*</code> o <code>foil</code> al final para foil. Las líneas como «Sideboard» o «Commander» se ignoran.</div>'+
+      '<div class="paste-examples">También entiende <code>Sol Ring (C21) 263</code> para una edición concreta y <code>*F*</code> o <code>foil</code> al final para foil (o márcalas como foil en el siguiente paso). Las líneas como «Sideboard» o «Commander» se ignoran.</div>'+
     '</div>';
   showDetailPanel(panel, 'paste');
   const ta = document.getElementById('pasteText');
@@ -5460,6 +5476,7 @@ async function resolvePastedList(entries){
   pasteState.rows = rows;
   renderPasteReview();
 }
+function pasteCanFoil(c){ const fin = c && c.finishes || []; return !fin.length || fin.indexOf('foil') > -1 || fin.indexOf('etched') > -1; }
 function pasteRowHTML(r){
   const c = r.card, e = r.e;
   const face = c ? printFace(c) : null;
@@ -5475,7 +5492,8 @@ function pasteRowHTML(r){
   return '<div class="pst-row st-'+r.status+'" data-k="'+r.k+'">'+thumb+
     '<div class="pst-main">'+
       '<div class="pst-name"><b>'+e.qty+'×</b>'+esc(c ? c.name : e.name)+'</div>'+
-      (c ? '<div class="pst-meta">'+setIconSpanHTML(c.set, c.rarity)+'<span>'+esc((c.set || '').toUpperCase())+'</span>'+(e.foil ? '<span>· foil</span>' : '')+(lang ? '<span>· '+esc(lang)+'</span>' : '')+'</div>' : '')+
+      (c ? '<div class="pst-meta">'+setIconSpanHTML(c.set, c.rarity)+'<span>'+esc((c.set || '').toUpperCase())+(c.collector_number ? ' #'+esc(c.collector_number) : '')+'</span>'+(lang ? '<span>· '+esc(lang)+'</span>' : '')+
+        (pasteCanFoil(c) ? '<button type="button" class="pst-foil'+(e.foil ? ' on' : '')+'" data-foil aria-pressed="'+(e.foil ? 'true' : 'false')+'">'+icon('sparkle',11)+' Foil</button>' : '')+'</div>' : '')+
       (note ? '<div class="pst-note">'+note+'</div>' : '')+alts+
       '<div class="pst-search" hidden><input class="text-input" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Nombre de la carta" value="'+esc(e.name)+'"><div class="pst-results"></div></div>'+
     '</div>'+
@@ -5503,6 +5521,8 @@ function renderPasteReview(){
       '<div class="pst-foot">'+
         (state.binders.length ? '<label>'+icon('folder',15)+' Guardar en <select class="text-input" id="plBinder"><option value="">Sin carpeta</option>'+
           state.binders.map(function(b){ return '<option value="'+esc(b.id)+'"'+(pasteState.binderId === b.id ? ' selected' : '')+'>'+esc(b.name)+'</option>'; }).join('')+'</select></label>' : '')+
+        (ready.some(function(r){ return pasteCanFoil(r.card); }) ? (function(){ const fo = ready.filter(function(r){ return pasteCanFoil(r.card); }), all = fo.every(function(r){ return r.e.foil; });
+          return '<button class="btn btn-ghost" id="plAllFoil" type="button">'+icon('sparkle',15)+' '+(all ? 'Ninguna foil' : 'Todas foil')+'</button>'; })() : '')+
         '<button class="btn btn-primary" id="plAdd"'+(n ? '' : ' disabled')+'>'+icon('plus',16)+' Añadir '+n+(n === 1 ? ' carta' : ' cartas')+' a la colección</button>'+
         '<button class="btn btn-secondary" id="plEdit">'+icon('edit',15)+' Editar la lista</button>'+
       '</div>'+
@@ -5513,6 +5533,12 @@ function renderPasteReview(){
   const sel = document.getElementById('plBinder');
   if(sel) sel.addEventListener('change', function(){ pasteState.binderId = sel.value; });
   document.getElementById('plAdd').addEventListener('click', addPastedToCollection);
+  const allFoil = document.getElementById('plAllFoil');
+  if(allFoil) allFoil.addEventListener('click', function(){
+    const fo = ready.filter(function(r){ return pasteCanFoil(r.card); }), on = !fo.every(function(r){ return r.e.foil; });
+    fo.forEach(function(r){ r.e.foil = on; });
+    const y = panel.scrollTop; renderPasteReview(); panel.scrollTop = y;
+  });
   panel.querySelector('.paste-page').addEventListener('click', onPasteReviewClick);
 }
 function pasteRowEl(k){ return document.querySelector('#detailPanel .pst-row[data-k="'+k+'"]'); }
@@ -5520,6 +5546,7 @@ async function onPasteReviewClick(ev){
   const rowEl = ev.target.closest('.pst-row'); if(!rowEl) return;
   const r = (pasteState.rows || []).find(function(x){ return String(x.k) === rowEl.dataset.k; }); if(!r) return;
   if(ev.target.closest('[data-remove]')){ pasteState.rows = pasteState.rows.filter(function(x){ return x !== r; }); renderPasteReview(); return; }
+  if(ev.target.closest('[data-foil]')){ r.e.foil = !r.e.foil; const pnl = document.getElementById('detailPanel'), y = pnl.scrollTop; renderPasteReview(); pnl.scrollTop = y; return; }
   const alt = ev.target.closest('[data-alt]');
   if(alt){
     alt.disabled = true;
@@ -7241,6 +7268,7 @@ async function refreshPricesBatch(onProgress){
     const cost = cardManaCost(card);
     if(cost && item.manaCost !== cost){ item.manaCost = cost; dirty = true; }
     if(item.imageBack === undefined && (card.card_faces || card.image_uris)){ item.imageBack = faceBackUrl(card); dirty = true; }
+    if(card.finishes && (!item.finishes || item.finishes.join() !== card.finishes.join())){ item.finishes = card.finishes; dirty = true; }
     if(dirty) changed.push(item);
   });
   (await fillMissingPrices(state.cards, twins)).forEach(function(c){ if(changed.indexOf(c) < 0) changed.push(c); });
@@ -7623,7 +7651,7 @@ async function importCSVFile(file){
       cmc: card.cmc||0, typeLine: card.type_line||'', releasedAt: card.released_at || null,
       imageSmall: face.image, imageNormal: face.imageNormal || face.image,
       prices: {eur: toNum(p.eur), eurFoil: toNum(p.eur_foil), usd: toNum(p.usd), usdFoil: toNum(p.usd_foil)},
-      imageBack: faceBackUrl(card), manaCost: cardManaCost(card)
+      imageBack: faceBackUrl(card), manaCost: cardManaCost(card), finishes: card.finishes || null
     };
     if(existing){
       // Same card + foil + condition + language already in the collection: refresh its
@@ -10137,8 +10165,8 @@ const FIN_PERIODS = [{key: 'd1', days: 1, label: 'Desde ayer', since: 'desde aye
 const FIN_FORMAT_NAMES = {standard: 'Standard', pioneer: 'Pioneer', modern: 'Modern', legacy: 'Legacy', vintage: 'Vintage', commander: 'Commander', pauper: 'Pauper'};
 const FIN_PAGE = 60;
 const FIN = {view: 'market', period: 'd1', finish: 'normal', dir: 'sube', data: null, status: 'idle', loading: null, shown: FIN_PAGE, own: null, ownRev: -1, mine: null};
-function finFilters(){ return Object.assign({fmt: '', minPrice: 0, minPct: 4, minDiff: 1, sort: 'pct', mine: false}, state.settings.fin || {}); }
-function finFiltersActive(f){ return !!(f.fmt || f.minPrice || f.mine || f.minPct !== 4 || f.minDiff !== 1); }
+function finFilters(){ return Object.assign({fmt: '', minPrice: 0, minPct: 4, minDiff: 1, sort: 'pct', mine: false, metric: 'trend'}, state.settings.fin || {}); }
+function finFiltersActive(f){ return !!(f.fmt || f.minPrice || f.mine || f.minPct !== 4 || f.minDiff !== 1 || f.metric === 'avg'); }
 function finEur(c){ return fmtMoney(c / 100, 'EUR'); }
 function finPct(p){ return (p > 0 ? '+' : '−') + (Math.abs(p) >= 10 ? Math.round(Math.abs(p)) : Math.abs(p).toFixed(1).replace('.', ',')) + ' %'; }
 function finImg(id, size){ return 'https://cards.scryfall.io/' + (size || 'small') + '/front/' + id.charAt(0) + '/' + id.charAt(1) + '/' + id + '.jpg'; }
@@ -10182,8 +10210,9 @@ function finMarketRows(){
   const d = FIN.data, per = d && d.periodos && d.periodos[FIN.period];
   if(!per) return null;
   const f = finFilters(), bit = f.fmt ? (d.formatos || []).indexOf(f.fmt) : -1, sign = FIN.dir === 'sube' ? 1 : -1;
+  const src = f.metric === 'avg' && per.media ? per.media : per;
   const rows = [];
-  ((per[FIN.finish] || {})[FIN.dir] || []).forEach(function(e){
+  ((src[FIN.finish] || {})[FIN.dir] || []).forEach(function(e){
     const c = d.cartas[e[0]]; if(!c) return;
     const o = e[1], n = e[2], diff = n - o, pct = o > 0 ? diff / o * 100 : 0;
     if(Math.abs(pct) < f.minPct || Math.abs(diff) < f.minDiff * 100 - 0.5 || n < f.minPrice * 100 - 0.5) return;
@@ -10228,10 +10257,10 @@ function finRowHTML(r, mine){
   const img = r.id ? '<img class="card-thumb" src="' + esc(finImg(r.id)) + '" alt="" loading="lazy">' : '<div class="card-thumb card-thumb-empty">' + icon('image', 14) + '</div>';
   let badges = '';
   if(mine) badges = '<span class="badge">×' + r.qty + (r.item.foil ? ' · foil' : '') + '</span>';
-  else if(own && own.exact) badges = '<span class="badge fin-own-badge">' + icon('check', 10) + ' Tienes ×' + own.exact + (own.foil ? ' (' + own.foil + ' foil)' : '') + '</span>';
-  else if(own && own.other) badges = '<span class="badge fin-other-badge">Otra edición ×' + own.other + '</span>';
+  else if(own && own.exact) badges = '<button type="button" class="badge fin-own-badge" data-fin-own title="Ver las que tienes">' + icon('check', 10) + ' Tienes ×' + own.exact + (own.foil ? ' (' + own.foil + ' foil)' : '') + (own.other ? ' +' + own.other : '') + '</button>';
+  else if(own && own.other) badges = '<button type="button" class="badge fin-other-badge" data-fin-own title="Ver cuál tienes">Otra edición ×' + own.other + ' ' + icon('chevron', 10) + '</button>';
   const sub = mine ? (up ? '+' : '−') + fmtMoney(Math.abs(r.impact), 'EUR') + ' en total' : (up ? '+' : '−') + finEur(Math.abs(r.diff));
-  return '<div class="fin-row' + ownCls + '" data-fin-id="' + esc(r.id || '') + '"' + (mine ? ' data-fin-item="' + esc(r.item.id) + '"' : ' data-fin-ci="' + r.ci + '"') + '>' +
+  return '<div class="fin-row' + ownCls + '" data-fin-id="' + esc(r.id || '') + '" data-fin-name="' + esc(r.name) + '"' + (mine ? ' data-fin-item="' + esc(r.item.id) + '"' : ' data-fin-ci="' + r.ci + '"') + '>' +
     img +
     '<div class="card-info">' +
       '<div class="card-name"><span class="nm">' + esc(r.name) + '</span></div>' +
@@ -10262,7 +10291,8 @@ async function renderFinance(){
         : emptyStateHTML('trendUp', 'No se han podido descargar los datos del mercado. Comprueba la conexión.', '<button class="btn btn-secondary" id="finRetry">Reintentar</button>');
     } else {
       const p = d.periodos && d.periodos[FIN.period];
-      src = 'Cardmarket · € · ' + finDate(d.fecha) + (p ? ' · comparado con el ' + finDate(p.desde) : '');
+      const kind = p && p.fuente === 'cardmarket' ? (f.metric === 'avg' && p.media ? 'media de venta' : 'tendencia') : 'vía Scryfall';
+      src = 'Cardmarket · € · ' + kind + ' · ' + finDate(d.fecha) + (p ? ' · comparado con el ' + finDate(p.desde) : '');
       if(!p){
         const ready = new Date(Date.parse(d.inicio + 'T12:00:00') + per.days * DAY_MS).toISOString().slice(0, 10);
         list = emptyStateHTML('clock', 'Los precios se guardan desde el ' + finDate(d.inicio) + '.<br>Los cambios ' + per.since + ' estarán a partir del ' + finDate(ready) + '.');
@@ -10295,6 +10325,7 @@ async function renderFinance(){
     if(f.minPct !== 4) chips.push('≥ ' + f.minPct + ' %');
     if(f.minDiff !== 1) chips.push('≥ ' + fmtMoney(f.minDiff, 'EUR'));
     if(f.mine) chips.push('Solo las que tengo');
+    if(f.metric === 'avg') chips.push('Media de venta');
   }
   body.innerHTML = head + '<div class="fin-src">' + (src || '&nbsp;') + '</div>' +
     (chips.length ? '<div class="fin-chips">' + chips.map(function(c){ return '<span class="badge">' + esc(c) + '</span>'; }).join('') + '</div>' : '') +
@@ -10312,16 +10343,39 @@ function openFinFilters(){
       '<div class="field"><label for="finMinDiff">Diferencia mínima</label><select id="finMinDiff" class="text-input">' + opt([0.1, 0.5, 1, 2, 5, 10], f.minDiff, function(v){ return fmtMoney(v, 'EUR'); }) + '</select></div>' +
       '<div class="field"><label>Ordenar por</label>' + finSegHTML('finSortSeg', [['pct', '%'], ['eur', '€']], f.sort) + '</div>' +
     '</div>' +
+    '<div class="field"><label>Precio de Cardmarket</label>' + finSegHTML('finMetricSeg', [['trend', 'Tendencia'], ['avg', 'Media de venta']], f.metric) +
+      '<div class="fin-help">La tendencia es el precio de referencia de Cardmarket; la media de venta, lo que se ha pagado de media por la carta.</div></div>' +
     '<div class="toggle-row"><span class="srlabel">Solo las que tengo</span><label class="switch"><input type="checkbox" id="finMine"' + (f.mine ? ' checked' : '') + '><span class="track"></span><span class="thumb"></span></label></div>' +
     '<div class="btn-row"><button class="btn btn-ghost" id="finFReset">Restablecer</button><button class="btn btn-primary" id="finFApply" style="flex:1;">Aplicar</button></div>');
-  let sort = f.sort;
+  let sort = f.sort, metric = f.metric;
   document.querySelectorAll('#finSortSeg button').forEach(function(b){ b.addEventListener('click', function(){ sort = b.dataset.v; document.querySelectorAll('#finSortSeg button').forEach(function(x){ x.classList.toggle('active', x === b); }); }); });
+  document.querySelectorAll('#finMetricSeg button').forEach(function(b){ b.addEventListener('click', function(){ metric = b.dataset.v; document.querySelectorAll('#finMetricSeg button').forEach(function(x){ x.classList.toggle('active', x === b); }); }); });
   document.getElementById('finFReset').addEventListener('click', function(){ state.settings.fin = {}; saveSettings(); FIN.shown = FIN_PAGE; closeModal(); renderFinance(); });
   document.getElementById('finFApply').addEventListener('click', function(){
     state.settings.fin = {fmt: document.getElementById('finFmt').value, minPrice: +document.getElementById('finMinPrice').value, minPct: +document.getElementById('finMinPct').value,
-      minDiff: +document.getElementById('finMinDiff').value, sort: sort, mine: document.getElementById('finMine').checked};
+      minDiff: +document.getElementById('finMinDiff').value, sort: sort, mine: document.getElementById('finMine').checked, metric: metric};
     saveSettings(); FIN.shown = FIN_PAGE; closeModal(); renderFinance();
   });
+}
+/* your copies of a card (any printing), exact printing first */
+function finOwnedItems(name, id){
+  const k = nameKey(name);
+  return state.cards.filter(function(c){ return nameKey(c.name) === k; }).sort(function(a, b){ return (b.scryfallId === id) - (a.scryfallId === id) || (b.quantity || 0) - (a.quantity || 0); });
+}
+function finOwnListHTML(name, id){
+  const list = finOwnedItems(name, id); if(!list.length) return '';
+  return '<div class="fin-own-list"><div class="fin-own-title">Las que tienes · toca para verlas</div>' + list.map(function(it, i){
+    const img = it.imageSmall ? '<img src="' + esc(it.imageSmall) + '" alt="" loading="lazy">' : '<div class="fin-own-noimg">' + icon('image', 14) + '</div>';
+    const p = itemPrice(it, 'EUR');
+    return '<button type="button" class="fin-own-item' + (it.scryfallId === id ? ' same' : '') + '" data-own-i="' + i + '">' + img +
+      '<span class="fin-own-txt"><b>' + setIconSpanHTML(it.setCode, it.rarity) + esc(String(it.setCode || '').toUpperCase()) + ' #' + esc(it.collectorNumber || '') + (it.scryfallId === id ? ' · esta edición' : '') + '</b>' +
+      '<small>' + esc(it.setName || '') + '</small><small>×' + it.quantity + (it.foil ? ' · foil' : '') + ' · ' + esc(it.condition || 'NM') + ' · ' + esc(it.lang || 'EN') + '</small></span>' +
+      '<span class="fin-own-price">' + (p != null ? fmtMoney(p, 'EUR') : '—') + '</span></button>';
+  }).join('') + '</div>';
+}
+function openOwnedViewer(name, id, index){
+  const list = finOwnedItems(name, id); if(!list.length) return;
+  openCardViewer(list.map(viewerItemFromCollection), index || 0);
 }
 function openFinCard(id, ci, itemId){
   const d = FIN.data, c = ci != null && d ? d.cartas[ci] : null, item = itemId ? state.cards.find(function(x){ return x.id === itemId; }) : null;
@@ -10348,10 +10402,12 @@ function openFinCard(id, ci, itemId){
       '<h3 class="modal-title" style="justify-content:center; text-align:center; margin-bottom:.2rem;">' + esc(name) + '</h3>' +
       '<div class="fin-card-set">' + setIconSpanHTML(set, c ? c[4] : item && item.rarity) + esc(setName) + ' · #' + esc(cn) + '</div>' +
       (own.exact ? '<div class="fin-card-own">' + icon('check', 13) + ' Tienes ' + own.exact + ' de esta edición' + (own.other ? ' y ' + own.other + ' de otras' : '') + '</div>' : own.other ? '<div class="fin-card-own other">Tienes ' + own.other + ' de otra edición</div>' : '') +
+      finOwnListHTML(name, id) +
       (lines.length ? '<table class="vh-table fin-table">' + lines.join('') + '</table>' : '') +
     '</div>' +
     '<div class="btn-row"><a class="btn btn-secondary" style="flex:1; justify-content:center; text-decoration:none;" href="' + esc(cmUrl) + '" target="_blank" rel="noopener">' + icon('exportOut', 14) + ' Ver en Cardmarket</a>' +
     (id ? '<button class="btn btn-primary" id="finAddBtn" style="flex:1;">' + icon('plus', 14) + ' Añadir</button>' : '') + '</div>');
+  document.querySelectorAll('.fin-own-item').forEach(function(b){ b.addEventListener('click', function(){ const i = +b.dataset.ownI; closeModalThen(function(){ openOwnedViewer(name, id, i); }); }); });
   const add = document.getElementById('finAddBtn');
   if(add) add.addEventListener('click', async function(){
     add.disabled = true;
@@ -10375,6 +10431,8 @@ function bindFinance(){
     if(e.target.closest('#finMore')){ FIN.shown += FIN_PAGE * 2; renderFinance(); return; }
     if(e.target.closest('#finRetry')){ loadMarket(true).then(renderFinance); renderFinance(); return; }
     if(e.target.closest('#finReset')){ state.settings.fin = {}; saveSettings(); renderFinance(); return; }
+    const ownBtn = e.target.closest('[data-fin-own]');
+    if(ownBtn){ const r2 = ownBtn.closest('.fin-row'); openOwnedViewer(r2.dataset.finName, r2.dataset.finId, 0); return; }
     const row = e.target.closest('.fin-row');
     if(row) openFinCard(row.dataset.finId, row.dataset.finCi != null ? +row.dataset.finCi : null, row.dataset.finItem || null);
   });
@@ -10745,7 +10803,8 @@ document.addEventListener('DOMContentLoaded', init);
 // huellas/meta.json (version and date) and huellas/prueba.json (a check with photo-like copies of real cards).
 // Also keeps a daily copy of every Cardmarket price (€, via Scryfall) in HB_HIST/historial/ (the "datos"
 // branch) and writes finanzas/mercado.json: the cards whose price rose or fell most since yesterday, in 7
-// and in 30 days, normal and foil.
+// and in 30 days, normal and foil — from Cardmarket's own daily price guide (trend and average sell price),
+// or, for periods without enough Cardmarket history yet, from the Scryfall copy (which is Cardmarket's trend).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -10767,6 +10826,7 @@ const SELFTEST = +(process.env.HB_SELFTEST == null ? 150 : process.env.HB_SELFTE
 const HIST = process.env.HB_HIST || '.datos';
 const FIN = process.env.HB_FIN || 'finanzas';
 const TODAY = process.env.HB_TODAY || new Date().toISOString().slice(0, 10);
+const CM_GUIDE = process.env.HB_CM_GUIDE || 'https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_1.json';
 
 // the exact same fingerprint code the app runs
 const html = fs.readFileSync(process.env.HB_INDEX || 'index.html', 'utf8');
@@ -10807,7 +10867,7 @@ const cents = (v) => (v == null || v === '' || isNaN(+v) ? null : Math.round(+v 
 function addCard(c) {
   if (!c || c.object === 'error' || c.digital || c.oversized || c.layout === 'art_series') return;
   const pr = c.prices || {}, e = cents(pr.eur), f = cents(pr.eur_foil);
-  if ((e != null || f != null) && !prices.has(c.id)) {
+  if ((e != null || f != null || c.cardmarket_id) && !prices.has(c.id)) {
     const lg = c.legalities || {};
     prices.set(c.id, { e, f, info: [c.name, c.set, c.collector_number, c.rarity || '', c.set_type || '', c.reserved ? 1 : 0,
       FORMATS.reduce((m, k, i) => m | (lg[k] === 'legal' || lg[k] === 'restricted' ? 1 << i : 0), 0), c.cardmarket_id || 0], setName: c.set_name || c.set });
@@ -10890,13 +10950,36 @@ if (!viaBulk) { console.log('using the search API instead'); faces.length = 0; s
 try {
   const hdir = path.join(HIST, 'historial');
   fs.mkdirSync(hdir, { recursive: true });
-  const ids = [...prices.keys()];
-  fs.writeFileSync(path.join(hdir, TODAY + '.json.gz'), zlib.gzipSync(JSON.stringify({ fecha: TODAY, id: ids, e: ids.map((k) => prices.get(k).e), f: ids.map((k) => prices.get(k).f) })));
   const dayMs = 86400000, tday = Date.parse(TODAY + 'T00:00:00Z');
-  const dates = fs.readdirSync(hdir).map((n) => (n.match(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/) || [])[1]).filter(Boolean).sort();
-  dates.filter((d) => tday - Date.parse(d + 'T00:00:00Z') > 40 * dayMs).forEach((d) => fs.unlinkSync(path.join(hdir, d + '.json.gz')));
-  const past = dates.filter((d) => d < TODAY && tday - Date.parse(d + 'T00:00:00Z') <= 40 * dayMs);
-  const pickBase = (days, slack) => {
+  const gz = (file, obj) => fs.writeFileSync(path.join(hdir, file), zlib.gzipSync(JSON.stringify(obj)));
+  const ungz = (file) => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(hdir, file))));
+  // Scryfall copy (eur = Cardmarket trend, synced by Scryfall once a day)
+  const sIds = [...prices.keys()].filter((k) => prices.get(k).e != null || prices.get(k).f != null);
+  gz(TODAY + '.json.gz', { fecha: TODAY, id: sIds, e: sIds.map((k) => prices.get(k).e), f: sIds.map((k) => prices.get(k).f) });
+  // Cardmarket's own price guide (same numbers Cardmarket shows), matched to Scryfall printings by product id
+  const cmToId = new Map();
+  prices.forEach((p, id) => { const cm = p.info[7]; if (cm && !cmToId.has(cm)) cmToId.set(cm, id); });
+  let cmOk = false;
+  try {
+    const g = await (await get(CM_GUIDE, 3)).json();
+    const ids = [], t = [], tf = [], av = [], af = [];
+    (g.priceGuides || []).forEach((x) => {
+      if (x.idCategory != null && x.idCategory !== 1) return;
+      if (!cmToId.has(x.idProduct)) return;
+      ids.push(x.idProduct); t.push(cents(x.trend)); tf.push(cents(x['trend-foil'])); av.push(cents(x.avg)); af.push(cents(x['avg-foil']));
+    });
+    if (ids.length > +(process.env.HB_MIN_CM || 1000)) { gz('cm-' + TODAY + '.json.gz', { fecha: TODAY, creado: g.createdAt || null, id: ids, t, tf, a: av, af }); cmOk = true; }
+    console.log('cardmarket guide', g.createdAt, (g.priceGuides || []).length, 'products,', ids.length, 'matched');
+  } catch (e) { console.log('cardmarket guide failed:', e.message); }
+  // the history: drop what's older than 40 days
+  const files = fs.readdirSync(hdir);
+  const datesOf = (re) => files.map((n) => (n.match(re) || [])[1]).filter(Boolean).sort();
+  const old40 = (d) => tday - Date.parse(d + 'T00:00:00Z') > 40 * dayMs;
+  const sDates = datesOf(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/), cDates = datesOf(/^cm-(\d{4}-\d{2}-\d{2})\.json\.gz$/);
+  sDates.filter(old40).forEach((d) => fs.unlinkSync(path.join(hdir, d + '.json.gz')));
+  cDates.filter(old40).forEach((d) => fs.unlinkSync(path.join(hdir, 'cm-' + d + '.json.gz')));
+  const sPast = sDates.filter((d) => d < TODAY && !old40(d)), cPast = cDates.filter((d) => d < TODAY && !old40(d));
+  const pickBase = (past, days, slack) => {
     let best = null, bd = 1e9;
     past.forEach((d) => { const off = Math.abs((tday - Date.parse(d + 'T00:00:00Z')) / dayMs - days); if (off <= slack && off < bd) { bd = off; best = d; } });
     return best;
@@ -10906,39 +10989,52 @@ try {
     if (!used.has(id)) { const p = prices.get(id); used.set(id, cardsOut.length); cardsOut.push([id].concat(p.info)); setNames[p.info[1]] = p.setName; }
     return used.get(id);
   };
+  /* now / before (Maps id → cents) → {sube, baja}: the top by %, in price bands, and the top by € */
+  const movers = (now, before) => {
+    const rows = [];
+    now.forEach((n, id) => {
+      const o = before.get(id);
+      if (o == null || n == null || o <= 0) return;
+      const d = n - o, pct = d / o;
+      if (Math.max(o, n) < 20 || Math.abs(d) < 10 || Math.abs(pct) < 0.02) return;
+      rows.push({ id, o, n, d, pct });
+    });
+    const pick = (list, by, k) => list.slice().sort(by).slice(0, k);
+    const lists = {};
+    for (const [dir, sign] of [['sube', 1], ['baja', -1]]) {
+      const side = rows.filter((r) => r.d * sign > 0), keep = new Set();
+      pick(side, (x, y) => (y.d - x.d) * sign, 200).forEach((r) => keep.add(r));
+      for (const tier of [0, 100, 500, 2000]) pick(side.filter((r) => r.o >= tier), (x, y) => (y.pct - x.pct) * sign, 150).forEach((r) => keep.add(r));
+      lists[dir] = [...keep].sort((x, y) => (y.pct - x.pct) * sign).map((r) => [ref(r.id), r.o, r.n]);
+    }
+    return lists;
+  };
+  const cmMaps = (snap) => {
+    const m = { t: new Map(), tf: new Map(), a: new Map(), af: new Map() };
+    snap.id.forEach((cm, i) => { const id = cmToId.get(cm); if (!id) return; ['t', 'tf', 'a', 'af'].forEach((k) => { if (snap[k][i] != null) m[k].set(id, snap[k][i]); }); });
+    return m;
+  };
+  const cmNow = cmOk ? cmMaps(ungz('cm-' + TODAY + '.json.gz')) : null;
+  const sNow = { e: new Map(sIds.filter((k) => prices.get(k).e != null).map((k) => [k, prices.get(k).e])), f: new Map(sIds.filter((k) => prices.get(k).f != null).map((k) => [k, prices.get(k).f])) };
   const periodos = {};
   for (const [key, days, slack] of [['d1', 1, 2], ['d7', 7, 2], ['d30', 30, 4]]) {
-    const base = pickBase(days, slack);
-    if (!base) { periodos[key] = null; continue; }
-    const old = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(hdir, base + '.json.gz'))));
-    const oldE = new Map(), oldF = new Map();
-    old.id.forEach((id, i) => { if (old.e[i] != null) oldE.set(id, old.e[i]); if (old.f[i] != null) oldF.set(id, old.f[i]); });
-    const per = { desde: base };
-    for (const [fin, oldMap, field] of [['normal', oldE, 'e'], ['foil', oldF, 'f']]) {
-      const rows = [];
-      prices.forEach((p, id) => {
-        const o = oldMap.get(id), n = p[field];
-        if (o == null || n == null || o <= 0) return;
-        const d = n - o, pct = d / o;
-        if (Math.max(o, n) < 20 || Math.abs(d) < 10 || Math.abs(pct) < 0.02) return;
-        rows.push({ id, o, n, d, pct });
-      });
-      const pick = (list, by, n) => list.slice().sort(by).slice(0, n);
-      const lists = {};
-      for (const [dir, sign] of [['sube', 1], ['baja', -1]]) {
-        const side = rows.filter((r) => r.d * sign > 0), keep = new Set();
-        pick(side, (x, y) => (y.d - x.d) * sign, 200).forEach((r) => keep.add(r));
-        for (const tier of [0, 100, 500, 2000]) pick(side.filter((r) => r.o >= tier), (x, y) => (y.pct - x.pct) * sign, 150).forEach((r) => keep.add(r));
-        lists[dir] = [...keep].sort((x, y) => (y.pct - x.pct) * sign).map((r) => [ref(r.id), r.o, r.n]);
-      }
-      per[fin] = lists;
+    const cBase = cmNow ? pickBase(cPast, days, slack) : null;
+    if (cBase) {
+      const was = cmMaps(ungz('cm-' + cBase + '.json.gz'));
+      periodos[key] = { desde: cBase, fuente: 'cardmarket', normal: movers(cmNow.t, was.t), foil: movers(cmNow.tf, was.tf), media: { normal: movers(cmNow.a, was.a), foil: movers(cmNow.af, was.af) } };
+    } else {
+      const sBase = pickBase(sPast, days, slack);
+      if (!sBase) { periodos[key] = null; continue; }
+      const old = ungz(sBase + '.json.gz'), oe = new Map(), of = new Map();
+      old.id.forEach((id, i) => { if (old.e[i] != null) oe.set(id, old.e[i]); if (old.f[i] != null) of.set(id, old.f[i]); });
+      periodos[key] = { desde: sBase, fuente: 'scryfall', normal: movers(sNow.e, oe), foil: movers(sNow.f, of) };
     }
-    periodos[key] = per;
-    console.log('market', key, 'since', base, 'normal', per.normal.sube.length + '/' + per.normal.baja.length, 'foil', per.foil.sube.length + '/' + per.foil.baja.length);
+    const p = periodos[key];
+    console.log('market', key, p.fuente, 'since', p.desde, 'normal', p.normal.sube.length + '/' + p.normal.baja.length, 'foil', p.foil.sube.length + '/' + p.foil.baja.length);
   }
   fs.mkdirSync(FIN, { recursive: true });
-  fs.writeFileSync(path.join(FIN, 'mercado.json'), JSON.stringify({ v: 1, fecha: TODAY, inicio: past[0] || TODAY, moneda: 'EUR', formatos: FORMATS, sets: setNames, cartas: cardsOut, periodos }));
-  console.log('prices', prices.size, 'history days', past.length + 1);
+  fs.writeFileSync(path.join(FIN, 'mercado.json'), JSON.stringify({ v: 1, fecha: TODAY, inicio: sPast[0] || TODAY, inicioCM: cPast[0] || (cmOk ? TODAY : null), moneda: 'EUR', formatos: FORMATS, sets: setNames, cartas: cardsOut, periodos }));
+  console.log('prices', prices.size, 'history days', sPast.length + 1, 'cardmarket days', cPast.length + (cmOk ? 1 : 0));
 } catch (e) { console.log('market data failed:', e.message); }
 console.log('card faces', faces.length);
 
