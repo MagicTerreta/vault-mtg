@@ -3,29 +3,29 @@
  "hv": 1,
  "cartas": 108387,
  "pruebas": 150,
- "exacta": 119,
+ "exacta": 117,
  "mismaCarta": 142,
  "sinReconocer": 8,
  "erronea": 0,
  "dCorrecta": {
   "p50": 14,
   "p90": 24,
-  "max": 36
+  "max": 40
  },
  "dOtraCarta": {
-  "min": 20,
-  "p05": 58,
+  "min": 56,
+  "p05": 62,
   "p50": 74
  },
- "msPorFoto": 136,
+ "msPorFoto": 105,
  "fallos": [
-  "9ed|159★|0 sin reconocer d=50",
-  "wc03|dz324|0 sin reconocer d=68",
-  "plst|POR-116|0 sin reconocer d=74",
-  "wc98|br345|0 sin reconocer d=46",
-  "tlcc|18|0 sin reconocer d=90",
-  "ss3|8|0 sin reconocer d=46",
-  "mmq|297|0 sin reconocer d=54",
-  "tla|358|0 sin reconocer d=76"
+  "mh2|123|0 sin reconocer d=78",
+  "wc99|ml260sb|0 sin reconocer d=46",
+  "sld|1326|0 sin reconocer d=88",
+  "usg|179|0 sin reconocer d=76",
+  "sld|1784|0 sin reconocer d=82",
+  "cei|231|0 sin reconocer d=84",
+  "fic|472|0 sin reconocer d=88",
+  "mmq|297|0 sin reconocer d=54"
  ]
 }
