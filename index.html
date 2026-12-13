@@ -449,6 +449,32 @@
   @keyframes ioPanelIn{from{transform:translateY(16px) scale(.96); opacity:0;}}
 
   /* ---------- Wishlist multi-select ---------- */
+  .coll-selbar{top:0;}
+  .coll-selbar .wsb-count small{font-weight:500; color:var(--ink-soft); font-size:.78rem;}
+  .cs-actions{display:grid; grid-template-columns:repeat(6, 1fr); gap:.3rem; margin-top:.55rem;}
+  .cs-act{display:flex; flex-direction:column; align-items:center; gap:3px; padding:.45rem .1rem; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--surface); color:var(--ink); font:inherit; font-size:.66rem; cursor:pointer;}
+  .cs-act svg{color:var(--accent);}
+  .cs-act.danger svg{color:var(--danger);}
+  .cs-act:disabled{opacity:.4; cursor:default;}
+  .cs-opts{display:flex; flex-direction:column; gap:.4rem; max-height:52vh; overflow-y:auto;}
+  .cs-opts.grid{display:grid; grid-template-columns:repeat(4, 1fr);}
+  .cs-opt{display:flex; align-items:center; gap:.6rem; padding:.7rem .8rem; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--surface); color:var(--ink); font:inherit; font-size:.9rem; text-align:left; cursor:pointer;}
+  .cs-opts.grid .cs-opt{justify-content:center; font-family:var(--font-mono);}
+  .cs-opt span{flex:1;} .cs-opts.grid .cs-opt span{flex:none;}
+  .cs-opt svg{color:var(--accent); flex:none;}
+  .cs-opt.on{border-color:var(--accent); background:var(--accent-soft);}
+  .cs-new{display:flex; gap:.5rem; margin-top:.8rem;} .cs-new input{flex:1;} .cs-new .btn{white-space:nowrap;}
+  .coll-selecting #collectionList .qty-stepper{display:none;}
+  .coll-selecting #collectionList > .card-row, .coll-selecting #collectionList > .card-grid-item{cursor:pointer; -webkit-user-select:none; user-select:none;}
+  #collectionList img{-webkit-touch-callout:none;}
+  .card-grid-item .sel-check{position:absolute; right:5px; bottom:5px; z-index:4; width:26px; height:26px; box-shadow:0 1px 4px rgba(0,0,0,.35);}
+  .card-grid-item.is-selected .gimg-wrap{box-shadow:0 0 0 3px var(--accent), 0 2px 10px rgba(0,0,0,.25);}
+  .card-grid-item.is-selected .sel-check{background:var(--accent); border-color:var(--accent); color:var(--on-accent);}
+  .card-grid-item.is-selected .gimg-wrap img{opacity:.88;}
+  .print-pick .pname{display:flex; align-items:center; gap:.35rem;}
+  .scan-dest{display:flex; align-items:center; gap:.6rem; margin-top:.8rem;}
+  .scan-dest label{display:flex; align-items:center; gap:.35rem; font-size:.82rem; color:var(--ink-soft); white-space:nowrap;}
+  .scan-dest select{flex:1; min-width:0;}
   .wish-selbar{position:sticky; top:0; z-index:5; background:var(--paper); padding:.2rem 0 .7rem; margin-bottom:.2rem; border-bottom:1px solid var(--line);}
   .wsb-row{display:flex; align-items:center; gap:.5rem;}
   .wsb-count{flex:1; font-weight:700; font-size:.95rem;}
@@ -1643,7 +1669,7 @@ window.runSplash = function(el, opts){
     </div>
     <div class="panel-head">
       <h2>Tu colección <span class="count-pill" id="collectionCount">0</span></h2>
-      <button class="icon-btn" id="filterToggleBtn" aria-label="Filtrar colección" title="Filtrar"></button>
+      <div style="display:flex; gap:.4rem;"><button class="icon-btn" id="collSelectBtn" aria-label="Seleccionar varias" title="Seleccionar varias"></button><button class="icon-btn" id="filterToggleBtn" aria-label="Filtrar colección" title="Filtrar"></button></div>
     </div>
     <div class="collection-toolbar">
       <button class="btn btn-secondary" id="sortToggleBtn" style="padding:.5rem .8rem;"></button>
@@ -1655,6 +1681,7 @@ window.runSplash = function(el, opts){
     </div>
     <input id="collectionFilterInput" class="text-input" placeholder="Busca en tu colección y tus mazos…" hidden style="margin-bottom:.8rem;">
     <div id="activeFilters" class="active-filters" hidden></div>
+    <div class="wish-selbar coll-selbar" id="collSelBar" hidden></div>
     <div id="collectionList"></div>
     <div id="collectionAlsoIn"></div>
   </section>
@@ -1693,6 +1720,7 @@ window.runSplash = function(el, opts){
       <button class="icon-btn" id="scanQueueClearBtn" title="Vaciar todas" aria-label="Vaciar todas"></button>
     </div>
     <div id="scanQueueList"></div>
+    <div class="scan-dest" id="scanDest" hidden></div>
     <button class="btn btn-primary btn-block" id="scanQueueAddAllBtn" hidden style="margin-top:.8rem;"></button>
   </section>
 
@@ -1889,6 +1917,7 @@ const ICONS = {
   minus:'<line x1="5" y1="12" x2="19" y2="12"/>',
   trash:'<polyline points="3 6 5 6 21 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12z"/>',
   check:'<polyline points="20 6 9 17 4 12"/>',
+  checkSquare:'<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><polyline points="8 12.2 10.8 15 16 9.2"/>',
   flash:'<polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/>',
   x:'<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   chevron:'<polyline points="9 18 15 12 9 6"/>',
@@ -2728,6 +2757,7 @@ function renderCardsInto(container, items, emptyHTML, ctx){
   container.innerHTML = items.slice(0, first).map(html).join('');
   container._list = {items: items, html: html, shown: first, ctx: ctx, grid: grid};
   if(first < items.length) listMoreOnScroll(container);
+  if(collSel && container.id === 'collectionList') paintCollSel();
 }
 function listMoreOnScroll(container){
   const sentinel = document.createElement('div');
@@ -2749,6 +2779,7 @@ function renderListMore(container, upTo){
   const chunk = L.items.slice(L.shown, end).map(L.html).join('');
   if(sentinel) sentinel.insertAdjacentHTML('beforebegin', chunk); else container.insertAdjacentHTML('beforeend', chunk);
   L.shown = end;
+  if(collSel && container.id === 'collectionList') paintCollSel();
   if(end >= L.items.length){
     if(container._io){ container._io.disconnect(); container._io = null; }
     if(sentinel) sentinel.remove();
@@ -3342,6 +3373,7 @@ function renderCollection(){
   renderAlsoIn(also);
   renderActiveFilters();
   renderStats();
+  if(collSel){ const live = new Set(state.cards.map(function(c){ return c.id; })); collSel.forEach(function(id){ if(!live.has(id)) collSel.delete(id); }); renderCollSelBar(); }
   if(nFilters || filterVal) document.getElementById('collectionCount').textContent = items.length+' de '+state.cards.length;
   if(state.tab === 'wishlist') renderWishlist();
 }
@@ -4107,7 +4139,7 @@ function openPrintingPicker(prints, onPickExtra){
     const price = p.prices && (p.prices.eur || p.prices.usd);
     return '<div class="print-pick" data-idx="'+idx+'">'+
       (face.image ? '<img src="'+esc(face.image)+'" alt="">' : '<div class="card-thumb card-thumb-empty" style="width:36px;height:50px;">'+icon('image',16)+'</div>')+
-      '<div class="pmeta"><div class="pname">'+esc(p.set_name)+'</div><div class="pset">'+esc(p.set.toUpperCase())+' · #'+esc(p.collector_number)+' · '+esc(p.rarity)+'</div></div>'+
+      '<div class="pmeta"><div class="pname">'+setIconSpanHTML(p.set, p.rarity)+esc(p.set_name)+'</div><div class="pset">'+esc(p.set.toUpperCase())+' · #'+esc(p.collector_number)+' · '+esc(p.rarity)+'</div></div>'+
       '<div class="pprice">'+(price ? fmtMoney(toNum(p.prices.eur ?? p.prices.usd), p.prices.eur ? 'EUR':'USD') : '—')+'</div>'+
     '</div>';
   }).join('');
@@ -5191,6 +5223,8 @@ function scanQueueItemHTML(item){
           '<span class="badge">'+setIconSpanHTML(c.set, c.rarity)+esc((c.set||'').toUpperCase())+' #'+esc(c.collector_number)+'</span>'+
           (item.foil ? '<span class="badge badge-foil">Foil</span>' : '')+
           '<span class="badge">'+esc(item.condition)+'</span>'+
+          '<span class="badge">'+esc(item.lang || 'EN')+'</span>'+
+          (item.binderId ? '<span class="badge">'+icon('folder',10)+' '+esc(binderNameById(item.binderId))+'</span>' : '')+
           (item.quantity>1 ? '<span class="badge">×'+item.quantity+'</span>' : '')+
         '</div>'+
       '</div>'+
@@ -5207,7 +5241,9 @@ function renderScanQueue(){
   countEl.textContent = n;
   addAllBtn.hidden = n === 0;
   clearBtn.hidden = n === 0;
-  if(n > 0) addAllBtn.innerHTML = icon('check',15)+' Añadir todas a la colección ('+n+')';
+  const dest = scanDestBinder();
+  if(n > 0) addAllBtn.innerHTML = icon('check',15)+' '+(dest ? 'Añadir todas a «'+esc(dest.name)+'»' : 'Añadir todas a la colección')+' ('+n+')';
+  renderScanDest(n);
   if(n === 0){
     list.innerHTML = emptyStateHTML('camera','Las cartas que escanees aparecerán aquí.<br>Revísalas y corrige la edición si hace falta antes de añadirlas todas a la colección.');
     return;
@@ -5237,15 +5273,45 @@ async function scanSearchToQueue(text){
     toast(err.message || 'No se encontró esa carta.');
   }
 }
+function scanDestBinder(){ const id = state.settings.scanDest; return id ? state.binders.find(function(b){ return b.id === id; }) || null : null; }
+function renderScanDest(n){
+  const el = document.getElementById('scanDest'); if(!el) return;
+  el.hidden = !n; if(!n){ el.innerHTML = ''; return; }
+  const dest = scanDestBinder();
+  el.innerHTML = '<label for="scanDestSel">'+icon('folder',15)+' Guardar en</label><select id="scanDestSel" class="text-input">'+
+    '<option value="">La colección (sin carpeta)</option>'+
+    state.binders.slice().sort(function(a, b){ return a.name.localeCompare(b.name); }).map(function(b){ return '<option value="'+esc(b.id)+'"'+(dest && dest.id === b.id ? ' selected' : '')+'>'+esc(b.name)+'</option>'; }).join('')+
+    '<option value="__new">＋ Nueva carpeta…</option></select>';
+  document.getElementById('scanDestSel').addEventListener('change', function(e){
+    const v = e.target.value;
+    if(v === '__new'){
+      e.target.value = dest ? dest.id : '';
+      openModal('<h3 class="modal-title">'+icon('folder',20)+' Nueva carpeta</h3><div class="field"><label for="scanNewBinder">Nombre</label><input id="scanNewBinder" class="text-input" placeholder="Ej. Para vender" autocomplete="off"></div>'+
+        '<button class="btn btn-primary btn-block" id="scanNewBinderOk">'+icon('check',15)+' Crear</button>');
+      setTimeout(function(){ const i = document.getElementById('scanNewBinder'); if(i) i.focus(); }, 250);
+      document.getElementById('scanNewBinderOk').addEventListener('click', async function(){
+        const name = document.getElementById('scanNewBinder').value.trim(); if(!name) return;
+        let b = state.binders.find(function(x){ return x.name.toLowerCase() === name.toLowerCase(); });
+        if(!b){ b = {id: uuid(), name: name, createdAt: Date.now()}; await dbPut('binders', b); state.binders.push(b); }
+        state.settings.scanDest = b.id; saveSettings(); closeModal(); renderScanQueue();
+      });
+      return;
+    }
+    state.settings.scanDest = v || null; saveSettings(); renderScanQueue();
+  });
+}
 async function addAllScanQueueToCollection(){
   const n = state.scanQueue.length;
   if(n === 0) return;
-  await addScryCardsToCollection(state.scanQueue);
+  const dest = scanDestBinder();
+  // a card given its own folder keeps it; the rest go where «Guardar en» says
+  await addScryCardsToCollection(state.scanQueue.map(function(it){ return Object.assign({}, it, {binderId: it.binderId || (dest ? dest.id : null)}); }));
   state.scanQueue = [];
   saveScanQueue();
   renderScanQueue();
   renderCollection();
-  toast(n+' carta'+(n===1?'':'s')+' añadida'+(n===1?'':'s')+' a tu colección');
+  if(dest && document.getElementById('bindersList')) renderBinders();
+  toast(n+' carta'+(n===1?'':'s')+' añadida'+(n===1?'':'s')+(dest ? ' a «'+dest.name+'»' : ' a tu colección'));
 }
 /* items: [{card (Scryfall object), quantity, foil, condition, lang, binderId}] */
 async function addScryCardsToCollection(items){
@@ -9087,6 +9153,7 @@ function applyTopLayer(){
   if(wishSel && state.tab === 'wishlist'){ exitWishSelect(true); return; }
   const backdrop = document.getElementById('modalBackdrop');
   if(!modalRoot.hidden && backdrop && !backdrop.classList.contains('closing')){ modalHasEntry = false; dismissModal(); return; }
+  if(collSel && state.tab === 'collection'){ exitCollSelect(true); return; } // a sheet opened from the selection closes first
   if(addPage.printsEntry && !detailPanel.hidden && detailPanel.dataset.key === 'add'){ addPage.printsEntry = false; addBackToResults(); return; }
   if(fmtFolderReturn !== null && !detailPanel.hidden && !detailPanel.classList.contains('leaving') && /^deck:/.test(detailPanel.dataset.key || '')){
     const k = fmtFolderReturn; fmtFolderReturn = null;
@@ -10442,6 +10509,219 @@ function showFinance(){
   loadMarket().then(function(){ if(state.tab === 'finance') renderFinance(); });
 }
 
+/* ---------- Colección: several cards at once ----------
+   The tick button (or a long press on a card) starts a selection: tap cards to pick them, then change their
+   folder, foil, condition, language or edition (copies of the same card) in one go, or delete them (undo
+   for a few seconds). Copies that become identical (same printing, foil, condition, language and folder)
+   are joined into one row with the quantities added up. */
+let collSel = null;
+let collSelLongPress = false;
+function enterCollSelect(firstId){
+  if(collSel) return;
+  collSel = new Set(); if(firstId) collSel.add(firstId);
+  navPush();
+  document.body.classList.add('coll-selecting');
+  renderCollSelBar(); paintCollSel();
+}
+function exitCollSelect(fromNav){
+  if(!collSel) return;
+  collSel = null;
+  document.body.classList.remove('coll-selecting');
+  renderCollSelBar(); paintCollSel();
+  if(!fromNav){ ignoreNextPop = true; navBack(); }
+}
+function collSelItems(){ return collSel ? state.cards.filter(function(c){ return collSel.has(c.id); }) : []; }
+function collTopItem(list, el){ while(el && el.parentElement !== list) el = el.parentElement; return el && el.dataset && el.dataset.id ? el : null; }
+function paintCollSel(){
+  const list = document.getElementById('collectionList'); if(!list) return;
+  list.querySelectorAll(':scope > [data-id]').forEach(function(el){
+    const on = !!(collSel && collSel.has(el.dataset.id));
+    el.classList.toggle('is-selected', on);
+    let chk = el.querySelector(':scope > .sel-check, :scope > .gimg-wrap > .sel-check');
+    if(collSel && !chk){
+      const html = '<span class="sel-check">' + icon('check', 14) + '</span>';
+      const host = el.querySelector(':scope > .gimg-wrap');
+      if(host) host.insertAdjacentHTML('beforeend', html); else el.insertAdjacentHTML('afterbegin', html);
+    } else if(!collSel && chk) chk.remove();
+  });
+}
+function renderCollSelBar(){
+  const bar = document.getElementById('collSelBar'); if(!bar) return;
+  if(!collSel){ bar.hidden = true; bar.innerHTML = ''; return; }
+  const n = collSel.size, shown = (collectionDrawn && collectionDrawn.list) || [];
+  const allOn = shown.length && shown.every(function(c){ return collSel.has(c.id); });
+  const copies = collSelItems().reduce(function(a, c){ return a + (c.quantity || 0); }, 0);
+  const dis = n ? '' : ' disabled';
+  bar.hidden = false;
+  bar.innerHTML =
+    '<div class="wsb-row">' +
+      '<button class="icon-btn" data-cs="exit" aria-label="Salir de la selección">' + icon('x', 16) + '</button>' +
+      '<span class="wsb-count">' + (n ? n + ' ' + (n === 1 ? 'seleccionada' : 'seleccionadas') + (copies > n ? '<small> · ' + copies + ' copias</small>' : '') : 'Toca las cartas') + '</span>' +
+      '<button class="btn btn-secondary" data-cs="all">' + (allOn ? 'Ninguna' : 'Todas') + '</button>' +
+    '</div>' +
+    '<div class="cs-actions">' +
+      '<button class="cs-act" data-cs="binder"' + dis + '>' + icon('folder', 17) + '<span>Carpeta</span></button>' +
+      '<button class="cs-act" data-cs="foil"' + dis + '>' + icon('sparkle', 17) + '<span>Foil</span></button>' +
+      '<button class="cs-act" data-cs="print"' + dis + '>' + icon('layers', 17) + '<span>Edición</span></button>' +
+      '<button class="cs-act" data-cs="cond"' + dis + '>' + icon('shield', 17) + '<span>Estado</span></button>' +
+      '<button class="cs-act" data-cs="lang"' + dis + '>' + icon('flag', 17) + '<span>Idioma</span></button>' +
+      '<button class="cs-act danger" data-cs="delete"' + dis + '>' + icon('trash', 17) + '<span>Borrar</span></button>' +
+    '</div>';
+}
+/* join rows that became the same copy; returns the rows that were removed */
+async function mergeSameCopies(touched){
+  const key = function(c){ return [c.scryfallId, !!c.foil, c.condition, c.lang, c.binderId || ''].join('|'); };
+  const keys = new Set(touched.map(key)), groups = {};
+  state.cards.forEach(function(c){ const k = key(c); if(keys.has(k)) (groups[k] = groups[k] || []).push(c); });
+  const gone = [], kept = [];
+  Object.keys(groups).forEach(function(k){
+    const g = groups[k]; if(g.length < 2) return;
+    g.sort(function(a, b){ return (a.addedAt || 0) - (b.addedAt || 0); });
+    const main = g[0];
+    g.slice(1).forEach(function(c){ main.quantity += c.quantity; gone.push(c); });
+    kept.push(main);
+  });
+  if(gone.length){
+    const ids = new Set(gone.map(function(c){ return c.id; }));
+    state.cards = state.cards.filter(function(c){ return !ids.has(c.id); });
+    await dbDeleteMany('cards', Array.from(ids));
+    await dbPutMany('cards', kept);
+  }
+  return gone;
+}
+async function applyToSelection(fn, msg){
+  const items = collSelItems(), changed = [];
+  items.forEach(function(c){ if(fn(c) !== false) changed.push(c); });
+  if(changed.length) await dbPutMany('cards', changed);
+  const gone = await mergeSameCopies(changed);
+  exitCollSelect(false);
+  renderCollection(); scheduleTodaySnapshot();
+  if(document.getElementById('bindersList')) renderBinders();
+  toast(msg(changed.length, items.length - changed.length) + (gone.length ? ' · ' + gone.length + ' unidas con copias iguales' : ''), 3600);
+}
+const nCartas = function(n){ return n + (n === 1 ? ' carta' : ' cartas'); };
+function openCollSelBinder(){
+  const cur = collSelItems().map(function(c){ return c.binderId || ''; });
+  const same = cur.every(function(b){ return b === cur[0]; }) ? cur[0] : null;
+  const opt = function(id, label, ic){ return '<button type="button" class="cs-opt' + (same === id ? ' on' : '') + '" data-bid="' + esc(id) + '">' + icon(ic, 16) + '<span>' + esc(label) + '</span>' + (same === id ? icon('check', 15) : '') + '</button>'; };
+  openModal('<h3 class="modal-title">' + icon('folder', 20) + ' Mover a una carpeta</h3>' +
+    '<div class="cs-opts">' + opt('', 'Sin carpeta (solo en la colección)', 'book') +
+      state.binders.slice().sort(function(a, b){ return a.name.localeCompare(b.name); }).map(function(b){ return opt(b.id, b.name, 'folder'); }).join('') + '</div>' +
+    '<div class="cs-new"><input id="csNewBinder" class="text-input" placeholder="Nueva carpeta…" autocomplete="off"><button class="btn btn-primary" id="csNewBinderBtn">' + icon('plus', 15) + ' Crear y mover</button></div>');
+  const move = async function(bid){
+    const b = state.binders.find(function(x){ return x.id === bid; });
+    closeModalThen(function(){ applyToSelection(function(c){ if((c.binderId || '') === bid) return false; c.binderId = bid || null; },
+      function(n, skip){ return nCartas(n) + (bid ? ' movidas a «' + b.name + '»' : ' sacadas de su carpeta') + (skip ? ' · ' + skip + ' ya estaban ahí' : ''); }); });
+  };
+  document.querySelectorAll('.cs-opt[data-bid]').forEach(function(bt){ bt.addEventListener('click', function(){ move(bt.dataset.bid); }); });
+  document.getElementById('csNewBinderBtn').addEventListener('click', async function(){
+    const name = document.getElementById('csNewBinder').value.trim();
+    if(!name){ document.getElementById('csNewBinder').focus(); return; }
+    let b = state.binders.find(function(x){ return x.name.toLowerCase() === name.toLowerCase(); });
+    if(!b){ b = {id: uuid(), name: name, createdAt: Date.now()}; await dbPut('binders', b); state.binders.push(b); }
+    move(b.id);
+  });
+}
+function openCollSelChoice(title, ic, options, apply){
+  openModal('<h3 class="modal-title">' + icon(ic, 20) + ' ' + esc(title) + '</h3><div class="cs-opts' + (options.length > 6 ? ' grid' : '') + '">' +
+    options.map(function(o){ return '<button type="button" class="cs-opt" data-v="' + esc(o[0]) + '"><span>' + esc(o[1]) + '</span></button>'; }).join('') + '</div>');
+  document.querySelectorAll('.cs-opt[data-v]').forEach(function(bt){ bt.addEventListener('click', function(){ const v = bt.dataset.v; closeModalThen(function(){ apply(v); }); }); });
+}
+function canBeFoil(c){ const f = c.finishes; return !f || !f.length || f.indexOf('foil') > -1 || f.indexOf('etched') > -1; }
+function canBeNonfoil(c){ const f = c.finishes; return !f || !f.length || f.indexOf('nonfoil') > -1; }
+async function collSelPrinting(){
+  const items = collSelItems();
+  const names = Array.from(new Set(items.map(function(c){ return nameKey(c.name); })));
+  if(names.length > 1){ toast('Para cambiar la edición, elige solo copias de la misma carta (ahora hay ' + names.length + ' cartas distintas).', 4200); return; }
+  toast('Buscando ediciones…', 1200);
+  let prints = [];
+  try{ prints = await scryPrintsByName(items[0].name); }catch(e){}
+  if(!prints.length){ toast('No se ha podido conectar con Scryfall.'); return; }
+  openPrintingPicker(prints, function(card){
+    const face = printFace(card), fin = card.finishes || [];
+    const prices = {eur: toNum(card.prices && card.prices.eur), eurFoil: toNum(card.prices && card.prices.eur_foil), usd: toNum(card.prices && card.prices.usd), usdFoil: toNum(card.prices && card.prices.usd_foil)};
+    closeModalThen(function(){
+      applyToSelection(function(c){
+        Object.assign(c, {scryfallId: card.id, name: card.name, setCode: card.set, setName: card.set_name, collectorNumber: card.collector_number, rarity: card.rarity,
+          releasedAt: card.released_at || null, imageSmall: face.image, imageNormal: face.imageNormal || face.image, prices: prices,
+          imageBack: faceBackUrl(card), manaCost: cardManaCost(card), finishes: card.finishes || null});
+        if(fin.length && c.foil && fin.indexOf('foil') < 0 && fin.indexOf('etched') < 0) c.foil = false;
+        if(fin.length && !c.foil && fin.indexOf('nonfoil') < 0) c.foil = true;
+        delete c.refPrice; delete c.priceCheckedAt;
+      }, function(n){ return nCartas(n) + ' cambiadas a ' + (card.set_name || card.set.toUpperCase()) + ' #' + card.collector_number; });
+    });
+  });
+}
+async function deleteCollSelection(){
+  const removed = collSelItems(); if(!removed.length) return;
+  const ids = removed.map(function(c){ return c.id; }), idSet = new Set(ids);
+  await dbDeleteMany('cards', ids);
+  state.cards = state.cards.filter(function(c){ return !idSet.has(c.id); });
+  exitCollSelect(false);
+  renderCollection(); scheduleTodaySnapshot();
+  snackbar('Borradas ' + nCartas(removed.length), 'Deshacer', async function(){
+    await dbPutMany('cards', removed);
+    removed.forEach(function(c){ if(!state.cards.some(function(x){ return x.id === c.id; })) state.cards.push(c); });
+    renderCollection(); scheduleTodaySnapshot();
+    toast('Recuperadas');
+  });
+}
+function onCollSelBarClick(e){
+  const b = e.target.closest('[data-cs]'); if(!b || b.disabled) return;
+  const a = b.dataset.cs;
+  if(a === 'exit'){ exitCollSelect(false); return; }
+  if(a === 'all'){
+    const shown = (collectionDrawn && collectionDrawn.list) || [];
+    const allOn = shown.length && shown.every(function(c){ return collSel.has(c.id); });
+    if(allOn) collSel.clear(); else shown.forEach(function(c){ collSel.add(c.id); });
+    renderCollSelBar(); paintCollSel(); return;
+  }
+  if(a === 'binder') return openCollSelBinder();
+  if(a === 'foil') return openCollSelChoice('Foil', 'sparkle', [['1', 'Foil'], ['0', 'Normal (sin foil)']], function(v){
+    const on = v === '1';
+    applyToSelection(function(c){ if(!!c.foil === on || (on ? !canBeFoil(c) : !canBeNonfoil(c))) return false; c.foil = on; },
+      function(n, skip){ return nCartas(n) + (on ? ' marcadas como foil' : ' marcadas como normales') + (skip ? ' · ' + skip + ' sin cambiar (ya lo eran o esa edición no existe ' + (on ? 'en foil' : 'sin foil') + ')' : ''); });
+  });
+  if(a === 'print') return collSelPrinting();
+  if(a === 'cond') return openCollSelChoice('Estado', 'shield', Object.keys(CONDITION_NAMES).map(function(k){ return [k, CONDITION_NAMES[k]]; }), function(v){
+    applyToSelection(function(c){ if(c.condition === v) return false; c.condition = v; }, function(n){ return nCartas(n) + ' con estado ' + v; });
+  });
+  if(a === 'lang') return openCollSelChoice('Idioma', 'flag', LANGS.map(function(l){ return [l, l]; }), function(v){
+    applyToSelection(function(c){ if(c.lang === v) return false; c.lang = v; }, function(n){ return nCartas(n) + ' en ' + v; });
+  });
+  if(a === 'delete') return deleteCollSelection();
+}
+/* long press on a card starts the selection with it */
+function bindCollSelect(){
+  const list = document.getElementById('collectionList');
+  document.getElementById('collSelBar').addEventListener('click', onCollSelBarClick);
+  const btn = document.getElementById('collSelectBtn');
+  btn.innerHTML = icon('checkSquare', 18);
+  btn.addEventListener('click', function(){ if(collSel) exitCollSelect(false); else enterCollSelect(null); });
+  let timer = null, sx = 0, sy = 0, pid = null;
+  const cancel = function(){ clearTimeout(timer); timer = null; };
+  list.addEventListener('pointerdown', function(e){
+    if(collSel || e.button > 0) return;
+    const it = collTopItem(list, e.target); if(!it || e.target.closest('.qty-stepper')) return;
+    sx = e.clientX; sy = e.clientY; pid = it.dataset.id;
+    cancel();
+    timer = setTimeout(function(){ timer = null; collSelLongPress = true; try{ if(navigator.vibrate) navigator.vibrate(25); }catch(err){} enterCollSelect(pid); }, 480);
+  });
+  list.addEventListener('pointermove', function(e){ if(timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(t){ list.addEventListener(t, cancel); });
+  window.addEventListener('scroll', cancel, {passive: true});
+  list.addEventListener('contextmenu', function(e){ if(e.target.closest('[data-id]')) e.preventDefault(); });
+  // taps while selecting pick cards (runs before the normal tap handler)
+  list.addEventListener('click', function(e){
+    if(collSelLongPress){ collSelLongPress = false; e.stopImmediatePropagation(); e.preventDefault(); return; }
+    if(!collSel) return;
+    const row = collTopItem(list, e.target); if(!row) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if(collSel.has(row.dataset.id)) collSel.delete(row.dataset.id); else collSel.add(row.dataset.id);
+    paintCollSel(); renderCollSelBar();
+  }, true);
+}
+
 /* ---------- Tabs & init ---------- */
 const TAB_ORDER = ['collection','scan','decks','games','finance','binders','settings'];
 // we manage scroll per tab ourselves; the browser's own restore on back/forward fights it
@@ -10477,6 +10757,8 @@ function switchTab(tab, fromNav){
   // leaving Deseos while selecting: drop the selection and its history entry too
   let extraPop = 0;
   if(prevTab === 'wishlist' && tab !== 'wishlist' && wishSel && !fromNav){ wishSel = null; extraPop = 1; }
+  let reuseEntry = false;
+  if(prevTab === 'collection' && tab !== 'collection' && collSel){ collSel = null; document.body.classList.remove('coll-selecting'); renderCollSelBar(); paintCollSel(); reuseEntry = !fromNav; }
   state.tab = tab;
   document.body.classList.toggle('on-collection', tab === 'collection');
   if(tab === 'settings'){ renderBackupStatus(); renderStorageStatus(); }
@@ -10498,7 +10780,7 @@ function switchTab(tab, fromNav){
   if(tab === HOME_TAB){
     if(!wasHome){ if(extraPop && navDepth >= 2) history.go(-2); else navBack(); }
   } else if(wasHome){
-    navPush();
+    if(!reuseEntry) navPush();
   } else if(extraPop){
     ignoreNextPop = true; navBack();
   }
@@ -10705,6 +10987,7 @@ async function init(){
   renderBackupStatus();
   requestPersistentStorage();
   bindFinance();
+  bindCollSelect();
   /* backup reminder and the daily price refresh wait until the intro has finished, so they don't
      compete with it for the phone's CPU (immediate when there is no intro) */
   (window.__splashDone || Promise.resolve()).then(function(){
