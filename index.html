@@ -463,6 +463,8 @@
   .cs-opt span{flex:1;} .cs-opts.grid .cs-opt span{flex:none;}
   .cs-opt svg{color:var(--accent); flex:none;}
   .cs-opt.on{border-color:var(--accent); background:var(--accent-soft);}
+  .cs-opt .exp-n{font-family:var(--font-mono); font-size:.75rem; color:var(--ink-soft);}
+  .cs-opt:disabled{opacity:.45; cursor:default;}
   .cs-new{display:flex; gap:.5rem; margin-top:.8rem;} .cs-new input{flex:1;} .cs-new .btn{white-space:nowrap;}
   .coll-selecting #collectionList .qty-stepper{display:none;}
   .coll-selecting #collectionList > .card-row, .coll-selecting #collectionList > .card-grid-item{cursor:pointer; -webkit-user-select:none; user-select:none;}
@@ -1830,7 +1832,7 @@ window.runSplash = function(el, opts){
         <button class="btn btn-secondary" id="refreshPricesBtn">Actualizar</button>
       </div>
       <div class="settings-row">
-        <div><div class="srlabel">Exportar CSV</div><div class="srsub">Descarga tu colección completa</div></div>
+        <div><div class="srlabel">Exportar CSV</div><div class="srsub">Toda tu colección o solo una carpeta</div></div>
         <button class="btn btn-secondary" id="exportCsvBtn">Exportar</button>
       </div>
       <div class="settings-row">
@@ -7065,6 +7067,7 @@ function openBinderDetail(id){
     '<div class="detail-body">'+
       '<div class="collection-toolbar">'+
         '<button class="btn btn-secondary" id="binderSortBtn" style="padding:.5rem .8rem;">'+icon('sort',15)+' Ordenar</button>'+
+        '<button class="btn btn-secondary" id="binderCsvBtn" style="padding:.5rem .8rem;"'+(items.length ? '' : ' disabled')+'>'+icon('download',15)+' CSV</button>'+
         '<div class="segmented" id="binderViewModeSegmented" role="group" aria-label="Vista">'+
           '<button data-view="list" title="Vista de lista">'+icon('list',16)+'</button>'+
           '<button data-view="grid" title="Vista de cuadrícula">'+icon('grid',16)+'</button>'+
@@ -7076,6 +7079,7 @@ function openBinderDetail(id){
   showDetailPanel(panel, 'binder:'+id);
   renderCardsInto(document.getElementById('binderCardsList'), items, emptyStateHTML('folder','No hay cartas asignadas a esta carpeta todavía. Edita una carta de tu colección para moverla aquí.'));
   document.getElementById('binderSortBtn').addEventListener('click', openSortModal);
+  document.getElementById('binderCsvBtn').addEventListener('click', function(){ exportCardsCSV(isNone ? '__none__' : id); });
   document.querySelectorAll('#binderViewModeSegmented button').forEach(function(b){
     b.classList.toggle('active', b.dataset.view === state.settings.viewMode);
     b.addEventListener('click', function(){
@@ -7635,15 +7639,40 @@ function drawValueChart(container, pts, currency){
   svg.addEventListener('pointerleave', function(ev){ if(ev.pointerType !== 'touch') hide(); });
 }
 function binderNameById(id){ if(!id) return ''; const b = state.binders.find(function(x){return x.id===id;}); return b?b.name:''; }
-function exportCSV(){
+/* cards → CSV. The prices are those of that copy: the foil price for a foil card (empty if there is none). */
+function cardsToCSV(cards){
   const header = ['name','set_code','set_name','collector_number','lang','foil','condition','quantity','price_eur','price_usd','rarity','binder','scryfall_id','added_at'];
-  const rows = state.cards.map(function(c){
+  const rows = cards.map(function(c){
+    const p = c.prices || {}, eur = c.foil ? p.eurFoil : p.eur, usd = c.foil ? p.usdFoil : p.usd;
     return [c.name,c.setCode,c.setName,c.collectorNumber,c.lang,c.foil?'foil':'normal',c.condition,c.quantity,
-      c.prices.eur!=null?c.prices.eur:'', c.prices.usd!=null?c.prices.usd:'', c.rarity, binderNameById(c.binderId), c.scryfallId,
+      eur!=null?eur:'', usd!=null?usd:'', c.rarity, binderNameById(c.binderId), c.scryfallId,
       new Date(c.addedAt||Date.now()).toISOString()];
   });
-  downloadBlob(toCSV([header].concat(rows)), 'coleccion-magic.csv', 'text/csv;charset=utf-8');
-  toast('CSV exportado');
+  return toCSV([header].concat(rows));
+}
+function csvFileName(name){ return (String(name || 'coleccion').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'carpeta') + '.csv'; }
+/* binderId: undefined → the whole collection; '__none__' → cards without a folder; an id → that folder */
+function exportCardsCSV(binderId){
+  const all = binderId === undefined;
+  const cards = all ? state.cards : state.cards.filter(function(c){ return binderId === '__none__' ? !c.binderId : c.binderId === binderId; });
+  if(!cards.length){ toast('No hay cartas que exportar'); return; }
+  const name = all ? 'coleccion-magic' : binderId === '__none__' ? 'sin-carpeta' : binderNameById(binderId);
+  downloadBlob(cardsToCSV(cards), all ? 'coleccion-magic.csv' : csvFileName(name), 'text/csv;charset=utf-8');
+  const copies = cards.reduce(function(a, c){ return a + (c.quantity || 0); }, 0);
+  toast('CSV exportado: '+cards.length+(cards.length === 1 ? ' carta' : ' cartas')+(copies !== cards.length ? ' ('+copies+' copias)' : ''));
+}
+/* Ajustes → Exportar CSV: everything, or just one folder */
+function exportCSV(){
+  if(!state.binders.length){ exportCardsCSV(); return; }
+  const count = function(id){ return state.cards.filter(function(c){ return id === '__none__' ? !c.binderId : c.binderId === id; }).length; };
+  const opt = function(id, label, ic, n){ return '<button type="button" class="cs-opt" data-exp="'+esc(id)+'"'+(n ? '' : ' disabled')+'>'+icon(ic,16)+'<span>'+esc(label)+'</span><small class="exp-n">'+n+'</small></button>'; };
+  openModal('<h3 class="modal-title">'+icon('download',20)+' Exportar CSV</h3>'+
+    '<div class="cs-opts">'+opt('__all__', 'Toda la colección', 'book', state.cards.length)+
+      state.binders.slice().sort(function(a, b){ return a.name.localeCompare(b.name); }).map(function(b){ return opt(b.id, b.name, 'folder', count(b.id)); }).join('')+
+      opt('__none__', 'Cartas sin carpeta', 'book', count('__none__'))+'</div>');
+  document.querySelectorAll('.cs-opt[data-exp]').forEach(function(bt){ bt.addEventListener('click', function(){
+    const v = bt.dataset.exp; closeModal(); exportCardsCSV(v === '__all__' ? undefined : v);
+  }); });
 }
 // ManaBox (and similar apps) use slightly different header names/values than our own
 // export. Normalize headers to snake_case and map known aliases so those files import
