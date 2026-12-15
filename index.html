@@ -10318,6 +10318,7 @@ function finMarketRows(){
     rows.push({ci: e[0], id: c[0], name: c[1], set: c[2], cn: c[3], rarity: c[4], cm: c[8], o: o, n: n, diff: diff, pct: pct, own: own});
   });
   rows.sort(f.sort === 'eur' ? function(a, b){ return (b.diff - a.diff) * sign; } : function(a, b){ return (b.pct - a.pct) * sign; });
+  rows.raw = ((src[FIN.finish] || {})[FIN.dir] || []).length;
   return rows;
 }
 /* your own cards: price now against the day the app saved closest to N days ago */
@@ -10388,7 +10389,7 @@ async function renderFinance(){
     } else {
       const p = d.periodos && d.periodos[FIN.period];
       const kind = p && p.fuente === 'cardmarket' ? (f.metric === 'avg' && p.media ? 'media de venta' : 'tendencia') : 'vía Scryfall';
-      src = 'Cardmarket · € · ' + kind + ' · ' + finDate(d.fecha) + (p ? ' · comparado con el ' + finDate(p.desde) : '');
+      src = 'Cardmarket · € · ' + kind + ' · ' + (p ? 'precios del ' + finDate(p.hasta || d.fecha) + ' comparados con el ' + finDate(p.desde) : finDate(d.fecha));
       if(!p){
         const ready = new Date(Date.parse(d.inicio + 'T12:00:00') + per.days * DAY_MS).toISOString().slice(0, 10);
         list = emptyStateHTML('clock', 'Los precios se guardan desde el ' + finDate(d.inicio) + '.<br>Los cambios ' + per.since + ' estarán a partir del ' + finDate(ready) + '.');
@@ -10396,6 +10397,7 @@ async function renderFinance(){
         const rows = finMarketRows();
         list = rows.length ? rows.slice(0, FIN.shown).map(function(r){ return finRowHTML(r, false); }).join('') +
             (rows.length > FIN.shown ? '<button class="btn btn-ghost btn-block" id="finMore">Ver más (' + (rows.length - FIN.shown) + ')</button>' : '')
+          : !rows.raw ? emptyStateHTML('clock', 'No hay cambios de precio ' + (FIN.dir === 'sube' ? 'al alza' : 'a la baja') + ' en este periodo.<br>Puede que Cardmarket aún no haya publicado sus precios nuevos; se comprueba cada día.')
           : emptyStateHTML('sliders', 'Ninguna carta cumple los filtros.', finFiltersActive(f) ? '<button class="btn btn-secondary" id="finReset">Quitar filtros</button>' : '');
       }
     }
@@ -11273,16 +11275,37 @@ try {
   prices.forEach((p, id) => { const cm = p.info[7]; if (cm && !cmToId.has(cm)) cmToId.set(cm, id); });
   let cmOk = false;
   try {
-    const g = await (await get(CM_GUIDE, 3)).json();
+    // (a fresh copy, not one a cache kept)
+    const g = await (await get(CM_GUIDE + (CM_GUIDE.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(), 3)).json();
     const ids = [], t = [], tf = [], av = [], af = [];
     (g.priceGuides || []).forEach((x) => {
       if (x.idCategory != null && x.idCategory !== 1) return;
       if (!cmToId.has(x.idProduct)) return;
       ids.push(x.idProduct); t.push(cents(x.trend)); tf.push(cents(x['trend-foil'])); av.push(cents(x.avg)); af.push(cents(x['avg-foil']));
     });
-    if (ids.length > +(process.env.HB_MIN_CM || 1000)) { gz('cm-' + TODAY + '.json.gz', { fecha: TODAY, creado: g.createdAt || null, id: ids, t, tf, a: av, af }); cmOk = true; }
+    // filed under the day Cardmarket made it: the same guide downloaded again (Cardmarket hadn't published
+    // a new one yet) doesn't count as another day — otherwise «since yesterday» compares a guide with itself
+    const gDate = (String(g.createdAt || '').match(/^\d{4}-\d{2}-\d{2}/) || [])[0] || TODAY;
+    if (ids.length > +(process.env.HB_MIN_CM || 1000)) {
+      const fn = 'cm-' + gDate + '.json.gz';
+      if (!fs.existsSync(path.join(hdir, fn))) gz(fn, { fecha: gDate, creado: g.createdAt || null, id: ids, t, tf, a: av, af });
+      cmOk = true;
+    }
     console.log('cardmarket guide', g.createdAt, (g.priceGuides || []).length, 'products,', ids.length, 'matched');
   } catch (e) { console.log('cardmarket guide failed:', e.message); }
+  // Cardmarket copies saved before they were filed by their own date: one per guide, under its date
+  {
+    const seen = new Map();
+    fs.readdirSync(hdir).filter((n) => /^cm-\d{4}-\d{2}-\d{2}\.json\.gz$/.test(n)).sort().forEach((n) => {
+      let creado = null;
+      try { creado = ungz(n).creado; } catch (e) { fs.unlinkSync(path.join(hdir, n)); return; }
+      if (!creado) return;
+      if (seen.has(creado)) { fs.unlinkSync(path.join(hdir, n)); console.log('same Cardmarket guide as', seen.get(creado), '- dropped', n); return; }
+      const want = 'cm-' + String(creado).slice(0, 10) + '.json.gz';
+      if (want !== n && !fs.existsSync(path.join(hdir, want))) { fs.renameSync(path.join(hdir, n), path.join(hdir, want)); seen.set(creado, want); }
+      else seen.set(creado, n);
+    });
+  }
   // the history: drop what's older than 40 days
   const files = fs.readdirSync(hdir);
   const datesOf = (re) => files.map((n) => (n.match(re) || [])[1]).filter(Boolean).sort();
@@ -11290,10 +11313,17 @@ try {
   const sDates = datesOf(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/), cDates = datesOf(/^cm-(\d{4}-\d{2}-\d{2})\.json\.gz$/);
   sDates.filter(old40).forEach((d) => fs.unlinkSync(path.join(hdir, d + '.json.gz')));
   cDates.filter(old40).forEach((d) => fs.unlinkSync(path.join(hdir, 'cm-' + d + '.json.gz')));
-  const sPast = sDates.filter((d) => d < TODAY && !old40(d)), cPast = cDates.filter((d) => d < TODAY && !old40(d));
-  const pickBase = (past, days, slack) => {
+  const sPast = sDates.filter((d) => d < TODAY && !old40(d));
+  // the newest Cardmarket guide, and the older ones to compare it with (by the guides' own dates)
+  const cKeep = cDates.filter((d) => !old40(d) && d <= TODAY);
+  const cmNowDate = cKeep.length ? cKeep[cKeep.length - 1] : null;
+  const cmFresh = !!cmNowDate && (tday - Date.parse(cmNowDate + 'T00:00:00Z')) <= 2.5 * dayMs;
+  const cPast = cKeep.filter((d) => d < cmNowDate);
+  if (cmNowDate && !cmFresh) console.log('Cardmarket guide is old (' + cmNowDate + '): using Scryfall');
+  const pickBase = (past, days, slack, ref) => {
+    const t0 = Date.parse((ref || TODAY) + 'T00:00:00Z');
     let best = null, bd = 1e9;
-    past.forEach((d) => { const off = Math.abs((tday - Date.parse(d + 'T00:00:00Z')) / dayMs - days); if (off <= slack && off < bd) { bd = off; best = d; } });
+    past.forEach((d) => { const off = Math.abs((t0 - Date.parse(d + 'T00:00:00Z')) / dayMs - days); if (off <= slack && off < bd) { bd = off; best = d; } });
     return best;
   };
   const used = new Map(), cardsOut = [], setNames = {};
@@ -11326,27 +11356,32 @@ try {
     snap.id.forEach((cm, i) => { const id = cmToId.get(cm); if (!id) return; ['t', 'tf', 'a', 'af'].forEach((k) => { if (snap[k][i] != null) m[k].set(id, snap[k][i]); }); });
     return m;
   };
-  const cmNow = cmOk ? cmMaps(ungz('cm-' + TODAY + '.json.gz')) : null;
+  const cmNow = cmFresh ? cmMaps(ungz('cm-' + cmNowDate + '.json.gz')) : null;
+  const empty = (p) => !['normal', 'foil'].some((f) => p[f].sube.length || p[f].baja.length);
   const sNow = { e: new Map(sIds.filter((k) => prices.get(k).e != null).map((k) => [k, prices.get(k).e])), f: new Map(sIds.filter((k) => prices.get(k).f != null).map((k) => [k, prices.get(k).f])) };
   const periodos = {};
   for (const [key, days, slack] of [['d1', 1, 2], ['d7', 7, 2], ['d30', 30, 4]]) {
-    const cBase = cmNow ? pickBase(cPast, days, slack) : null;
+    const cBase = cmNow ? pickBase(cPast, days, slack, cmNowDate) : null;
+    let p = null;
     if (cBase) {
       const was = cmMaps(ungz('cm-' + cBase + '.json.gz'));
-      periodos[key] = { desde: cBase, fuente: 'cardmarket', normal: movers(cmNow.t, was.t), foil: movers(cmNow.tf, was.tf), media: { normal: movers(cmNow.a, was.a), foil: movers(cmNow.af, was.af) } };
-    } else {
+      p = { desde: cBase, hasta: cmNowDate, fuente: 'cardmarket', normal: movers(cmNow.t, was.t), foil: movers(cmNow.tf, was.tf), media: { normal: movers(cmNow.a, was.a), foil: movers(cmNow.af, was.af) } };
+      if (empty(p)) { console.log('market', key, 'cardmarket: no changes since', cBase, '- using Scryfall'); p = null; }
+    }
+    if (p) periodos[key] = p;
+    else {
       const sBase = pickBase(sPast, days, slack);
       if (!sBase) { periodos[key] = null; continue; }
       const old = ungz(sBase + '.json.gz'), oe = new Map(), of = new Map();
       old.id.forEach((id, i) => { if (old.e[i] != null) oe.set(id, old.e[i]); if (old.f[i] != null) of.set(id, old.f[i]); });
-      periodos[key] = { desde: sBase, fuente: 'scryfall', normal: movers(sNow.e, oe), foil: movers(sNow.f, of) };
+      periodos[key] = { desde: sBase, hasta: TODAY, fuente: 'scryfall', normal: movers(sNow.e, oe), foil: movers(sNow.f, of) };
     }
-    const p = periodos[key];
+    p = periodos[key];
     console.log('market', key, p.fuente, 'since', p.desde, 'normal', p.normal.sube.length + '/' + p.normal.baja.length, 'foil', p.foil.sube.length + '/' + p.foil.baja.length);
   }
   fs.mkdirSync(FIN, { recursive: true });
-  fs.writeFileSync(path.join(FIN, 'mercado.json'), JSON.stringify({ v: 1, fecha: TODAY, inicio: sPast[0] || TODAY, inicioCM: cPast[0] || (cmOk ? TODAY : null), moneda: 'EUR', formatos: FORMATS, sets: setNames, cartas: cardsOut, periodos }));
-  console.log('prices', prices.size, 'history days', sPast.length + 1, 'cardmarket days', cPast.length + (cmOk ? 1 : 0));
+  fs.writeFileSync(path.join(FIN, 'mercado.json'), JSON.stringify({ v: 1, fecha: TODAY, inicio: sPast[0] || TODAY, inicioCM: cKeep[0] || null, guiaCM: cmNowDate, moneda: 'EUR', formatos: FORMATS, sets: setNames, cartas: cardsOut, periodos }));
+  console.log('prices', prices.size, 'history days', sPast.length + 1, 'cardmarket days', cKeep.length, 'newest guide', cmNowDate);
 } catch (e) { console.log('market data failed:', e.message); }
 console.log('card faces', faces.length);
 
