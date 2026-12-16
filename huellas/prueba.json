@@ -1,36 +1,31 @@
 {
- "fecha": "2026-12-15",
+ "fecha": "2026-12-16",
  "hv": 1,
- "cartas": 108406,
+ "cartas": 108407,
  "pruebas": 150,
- "exacta": 113,
- "mismaCarta": 137,
- "sinReconocer": 13,
+ "exacta": 123,
+ "mismaCarta": 142,
+ "sinReconocer": 8,
  "erronea": 0,
  "dCorrecta": {
-  "p50": 14,
-  "p90": 24,
-  "max": 58
+  "p50": 12,
+  "p90": 22,
+  "max": 38
  },
  "dOtraCarta": {
-  "min": 32,
-  "p05": 62,
+  "min": 56,
+  "p05": 64,
   "p50": 76
  },
- "msPorFoto": 113,
+ "msPorFoto": 110,
  "fallos": [
-  "hoc|90|0 sin reconocer d=80",
-  "sld|1694|0 sin reconocer d=88",
-  "grn|228|0 sin reconocer d=78",
-  "snc|455|0 sin reconocer d=80",
-  "rex|44|0 sin reconocer d=80",
-  "sld|1493|0 sin reconocer d=82",
-  "fj25|10|0 sin reconocer d=80",
-  "one|431|0 sin reconocer d=74",
-  "brc|139|0 sin reconocer d=88",
-  "sld|1638★|0 sin reconocer d=78",
-  "plst|SOI-112|0 sin reconocer d=82",
-  "sld|1800|0 sin reconocer d=84",
-  "sld|2283|0 sin reconocer d=84"
+  "fca|37|0 sin reconocer d=70",
+  "usg|130|0 sin reconocer d=68",
+  "tle|8|0 sin reconocer d=82",
+  "spg|32|0 sin reconocer d=82",
+  "sth|54|0 sin reconocer d=82",
+  "wc97|jk144|0 sin reconocer d=82",
+  "slx|25|0 sin reconocer d=94",
+  "fbb|62|0 sin reconocer d=76"
  ]
 }
