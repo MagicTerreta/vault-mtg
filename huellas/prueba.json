@@ -1,34 +1,30 @@
 {
- "fecha": "2026-12-20",
+ "fecha": "2026-12-21",
  "hv": 1,
- "cartas": 108413,
+ "cartas": 108414,
  "pruebas": 150,
- "exacta": 109,
- "mismaCarta": 139,
- "sinReconocer": 10,
- "erronea": 1,
+ "exacta": 117,
+ "mismaCarta": 143,
+ "sinReconocer": 7,
+ "erronea": 0,
  "dCorrecta": {
   "p50": 14,
-  "p90": 26,
-  "max": 44
+  "p90": 24,
+  "max": 48
  },
  "dOtraCarta": {
-  "min": 22,
+  "min": 58,
   "p05": 62,
-  "p50": 76
+  "p50": 74
  },
- "msPorFoto": 79,
+ "msPorFoto": 107,
  "fallos": [
-  "mom|301|0 sin reconocer d=88",
-  "one|374|0 sin reconocer d=76",
-  "ltc|351|0 sin reconocer d=80",
-  "dbl|431|0 sin reconocer d=88",
-  "unk|20230744|0 → unk|20250911|0 d=22",
-  "mar|23|0 sin reconocer d=90",
-  "lea|160|0 sin reconocer d=78",
-  "mar|33|0 sin reconocer d=84",
-  "fem|67b|0 sin reconocer d=50",
-  "p02|89|0 sin reconocer d=56",
-  "ced|252|0 sin reconocer d=86"
+  "wot|16|0 sin reconocer d=76",
+  "dmu|278|0 sin reconocer d=82",
+  "eos|117|0 sin reconocer d=70",
+  "brc|110|0 sin reconocer d=56",
+  "mul|149|0 sin reconocer d=84",
+  "mp2|6|0 sin reconocer d=84",
+  "nec|51|0 sin reconocer d=74"
  ]
 }
