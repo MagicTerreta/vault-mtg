@@ -1,31 +1,29 @@
 {
- "fecha": "2026-12-28",
+ "fecha": "2026-12-29",
  "hv": 1,
  "cartas": 108424,
  "pruebas": 150,
  "exacta": 116,
- "mismaCarta": 140,
- "sinReconocer": 9,
- "erronea": 1,
+ "mismaCarta": 142,
+ "sinReconocer": 8,
+ "erronea": 0,
  "dCorrecta": {
   "p50": 14,
-  "p90": 24,
+  "p90": 26,
   "max": 40
  },
  "dOtraCarta": {
-  "min": 42,
+  "min": 38,
   "p05": 64,
   "p50": 76
  },
- "msPorFoto": 140,
+ "msPorFoto": 115,
  "fallos": [
-  "fdn|395|0 sin reconocer d=84",
-  "sta|114|0 sin reconocer d=88",
-  "spg|166|0 sin reconocer d=92",
-  "dft|116|0 sin reconocer d=76",
-  "tdm|359|0 sin reconocer d=86",
-  "unk|20260707|0 → unk|20250217|0 d=42",
-  "dbl|366|0 sin reconocer d=82",
+  "tsb|48|0 sin reconocer d=78",
+  "ons|304|0 sin reconocer d=50",
+  "eoe|292|0 sin reconocer d=88",
+  "plst|THB-91|0 sin reconocer d=74",
+  "sld|2542|0 sin reconocer d=86",
   "plst|APC-74|0 sin reconocer d=80",
   "m3c|29|0 sin reconocer d=72",
   "tor|113|0 sin reconocer d=74"
