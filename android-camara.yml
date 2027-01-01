@@ -1,0 +1,313 @@
+# Terreta TCG · prueba de cámara para Android
+# Crea una app Android mínima que solo enseña la cámara trasera con su zoom real (también por debajo de 1×,
+# el gran angular, si el móvil lo da a las apps), enfoque al tocar y la lista de cámaras del móvil.
+# Sirve para comprobar si desde una app se llega al 0,5× antes de pasar el escáner a app.
+# Se ejecuta al subir este archivo y a mano (Actions → Prueba de cámara Android → Run workflow).
+# El APK queda en Releases → «Prueba de cámara (Android)».
+name: Prueba de cámara Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-camara.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Crear el proyecto
+        run: |
+          mkdir -p cam/app/src/main/java/es/terreta/camara
+          cd cam
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'TerretaCamara'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'es.terreta.camara'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'es.terreta.camara'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '0.1'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+                  encoding 'UTF-8'
+              }
+          }
+          dependencies {
+              def cx = '1.3.4'
+              implementation "androidx.camera:camera-core:$cx"
+              implementation "androidx.camera:camera-camera2:$cx"
+              implementation "androidx.camera:camera-lifecycle:$cx"
+              implementation "androidx.camera:camera-view:$cx"
+              implementation 'androidx.activity:activity:1.9.2'
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-feature android:name="android.hardware.camera" android:required="true" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <application
+                  android:label="Terreta Cámara (prueba)"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/es/terreta/camara/MainActivity.java <<'EOF'
+          package es.terreta.camara;
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.hardware.camera2.CameraCharacteristics;
+          import android.hardware.camera2.CameraManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.util.Range;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.WindowManager;
+          import android.widget.Button;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.SeekBar;
+          import android.widget.TextView;
+
+          import androidx.activity.ComponentActivity;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
+          import androidx.camera.core.Camera;
+          import androidx.camera.core.CameraSelector;
+          import androidx.camera.core.FocusMeteringAction;
+          import androidx.camera.core.MeteringPoint;
+          import androidx.camera.core.Preview;
+          import androidx.camera.core.ZoomState;
+          import androidx.camera.lifecycle.ProcessCameraProvider;
+          import androidx.camera.view.PreviewView;
+          import androidx.core.content.ContextCompat;
+
+          import com.google.common.util.concurrent.ListenableFuture;
+
+          import java.util.Locale;
+          import java.util.concurrent.TimeUnit;
+
+          /** Prueba: la cámara trasera con su zoom real (también por debajo de 1×) y la lista de cámaras del móvil. */
+          public class MainActivity extends ComponentActivity {
+              private static final Locale ES = new Locale("es", "ES");
+              private PreviewView preview;
+              private TextView info;
+              private SeekBar bar;
+              private Camera camera;
+              private float minZ = 1f, maxZ = 1f, curZ = 1f;
+              private boolean dragging = false;
+              private String cams = "";
+
+              private final ActivityResultLauncher<String> askCamera = registerForActivityResult(
+                      new ActivityResultContracts.RequestPermission(),
+                      ok -> { if (ok) startCamera(); else info.setText("Sin permiso para usar la cámara."); });
+
+              private int dp(int v) {
+                  return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+              }
+
+              private static String x(float z) {
+                  return String.format(ES, z < 1f ? "%.2f×" : "%.1f×", z);
+              }
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(Color.BLACK);
+                  preview = new PreviewView(this);
+                  preview.setScaleType(PreviewView.ScaleType.FIT_CENTER); // toda la imagen de la cámara, sin recortar
+                  root.addView(preview, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+                  LinearLayout panel = new LinearLayout(this);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  panel.setBackgroundColor(0xCC0D0B12);
+                  panel.setPadding(dp(16), dp(12), dp(16), dp(20));
+                  info = new TextView(this);
+                  info.setTextColor(Color.WHITE);
+                  info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                  info.setText("Abriendo la cámara…");
+                  panel.addView(info);
+                  bar = new SeekBar(this);
+                  bar.setMax(1000);
+                  bar.setPadding(dp(8), dp(14), dp(8), dp(14));
+                  panel.addView(bar);
+                  LinearLayout row = new LinearLayout(this);
+                  row.setOrientation(LinearLayout.HORIZONTAL);
+                  final float[] presets = {0f, 1f, 2f, 5f};
+                  final String[] names = {"Mín.", "1×", "2×", "5×"};
+                  for (int i = 0; i < presets.length; i++) {
+                      final float z = presets[i];
+                      Button b = new Button(this);
+                      b.setText(names[i]);
+                      b.setAllCaps(false);
+                      b.setOnClickListener(v -> setZoom(z == 0f ? minZ : z));
+                      row.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                  }
+                  panel.addView(row);
+                  root.addView(panel, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+                  setContentView(root);
+
+                  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) { if (fromUser) setZoom(fromProgress(p)); }
+                      @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; }
+                      @Override public void onStopTrackingTouch(SeekBar s) { dragging = false; }
+                  });
+                  preview.setOnTouchListener((v, e) -> {
+                      if (e.getAction() == MotionEvent.ACTION_UP && camera != null) {
+                          MeteringPoint pt = preview.getMeteringPointFactory().createPoint(e.getX(), e.getY());
+                          camera.getCameraControl().startFocusAndMetering(
+                                  new FocusMeteringAction.Builder(pt, FocusMeteringAction.FLAG_AF).setAutoCancelDuration(3, TimeUnit.SECONDS).build());
+                          v.performClick();
+                      }
+                      return true;
+                  });
+
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera();
+                  else askCamera.launch(Manifest.permission.CAMERA);
+              }
+
+              /** Las cámaras que el móvil da a las apps, con su rango de zoom y cuántas lentes junta cada una. */
+              private String describeCameras() {
+                  StringBuilder sb = new StringBuilder();
+                  try {
+                      CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
+                      for (String id : cm.getCameraIdList()) {
+                          CameraCharacteristics c = cm.getCameraCharacteristics(id);
+                          Integer f = c.get(CameraCharacteristics.LENS_FACING);
+                          String side = f == null ? "?" : f == CameraCharacteristics.LENS_FACING_BACK ? "trasera" : f == CameraCharacteristics.LENS_FACING_FRONT ? "frontal" : "externa";
+                          sb.append("· Cámara ").append(id).append(" (").append(side).append(")");
+                          if (Build.VERSION.SDK_INT >= 30) {
+                              Range<Float> r = c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+                              if (r != null) sb.append(": zoom ").append(x(r.getLower())).append(" a ").append(x(r.getUpper()));
+                          }
+                          if (Build.VERSION.SDK_INT >= 28) {
+                              int n = c.getPhysicalCameraIds().size();
+                              if (n > 1) sb.append(", junta ").append(n).append(" lentes");
+                          }
+                          sb.append('\n');
+                      }
+                  } catch (Exception e) {
+                      sb.append("(no se pudo leer la lista de cámaras)\n");
+                  }
+                  return sb.toString().trim();
+              }
+
+              private void startCamera() {
+                  cams = describeCameras();
+                  final ListenableFuture<ProcessCameraProvider> fut = ProcessCameraProvider.getInstance(this);
+                  fut.addListener(() -> {
+                      try {
+                          ProcessCameraProvider provider = fut.get();
+                          Preview pv = new Preview.Builder().build();
+                          pv.setSurfaceProvider(preview.getSurfaceProvider());
+                          provider.unbindAll();
+                          camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv);
+                          camera.getCameraInfo().getZoomState().observe(this, this::onZoom);
+                      } catch (Exception e) {
+                          info.setText("No se pudo abrir la cámara: " + e.getMessage());
+                      }
+                  }, ContextCompat.getMainExecutor(this));
+              }
+
+              private void onZoom(ZoomState zs) {
+                  minZ = zs.getMinZoomRatio();
+                  maxZ = zs.getMaxZoomRatio();
+                  curZ = zs.getZoomRatio();
+                  if (!dragging) bar.setProgress(toProgress(curZ));
+                  String verdict = minZ < 0.99f
+                          ? "✔ Baja de 1×: desde una app sí se llega al gran angular."
+                          : "✘ El mínimo es 1×: esta cámara no da el gran angular a las apps.";
+                  info.setText("Zoom: " + x(curZ) + "   (de " + x(minZ) + " a " + x(maxZ) + ")\n" + verdict
+                          + "\n\n" + cams + "\n\nToca la imagen para enfocar.");
+              }
+
+              private void setZoom(float z) {
+                  if (camera == null) return;
+                  camera.getCameraControl().setZoomRatio(Math.max(minZ, Math.min(maxZ, z)));
+              }
+
+              private float fromProgress(int p) {
+                  if (maxZ <= minZ) return minZ;
+                  return (float) (minZ * Math.pow(maxZ / minZ, p / 1000.0));
+              }
+
+              private int toProgress(float z) {
+                  if (maxZ <= minZ) return 0;
+                  return (int) Math.round(1000 * Math.log(z / minZ) / Math.log(maxZ / minZ));
+              }
+          }
+          EOF
+
+      - name: Compilar el APK
+        working-directory: cam
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../terreta-camara-prueba.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terreta-camara-prueba
+          path: terreta-camara-prueba.apk
+
+      - name: Publicarlo en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete camara-prueba --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create camara-prueba terreta-camara-prueba.apk --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Prueba de cámara (Android)" \
+            --notes "App de prueba: solo la cámara trasera con su zoom real. Descarga el APK desde el móvil e instálalo. Si ya tenías una versión anterior, desinstálala antes."
