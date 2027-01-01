@@ -20,10 +20,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+
+      # Un Android SDK propio con justo lo que hace falta (no depende de lo que traiga el servidor de GitHub)
+      - name: Preparar el Android SDK
+        run: |
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSL -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/clt.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          (yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null) || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -292,10 +305,24 @@ jobs:
           }
           EOF
 
+      # Si falla, el error sale en «Annotations» y en el resumen de la ejecución (sin tener que abrir el registro)
       - name: Compilar el APK
         working-directory: cam
         run: |
-          gradle assembleDebug --no-daemon --stacktrace
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          set +e
+          gradle assembleDebug --no-daemon --console=plain > ../build.log 2>&1
+          rc=$?
+          set -e
+          tail -n 60 ../build.log
+          if [ $rc -ne 0 ]; then
+            grep -E "error:|What went wrong|^> |Could not |Failed to |not found|Duplicate class" -A2 ../build.log | grep -v "^--$" | head -40 > ../err.txt || true
+            [ -s ../err.txt ] || tail -n 40 ../build.log > ../err.txt
+            { echo '### ❌ Error al compilar'; echo '```'; cat ../err.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            msg=$(head -n 25 ../err.txt | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Error al compilar::$msg"
+            exit 1
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk ../terreta-camara-prueba.apk
 
       - uses: actions/upload-artifact@v4
