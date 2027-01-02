@@ -1421,6 +1421,28 @@
   .scan-frame.size-full .scan-card-guide{height:min(var(--guide-h, 84%), 122vw);} /* never wider than the screen */
   .scan-frame.size-full .scan-hud{bottom:calc(4.4rem + env(safe-area-inset-bottom));}
   body.scan-full{overflow:hidden;}
+  /* Android app, full screen: the camera is behind the page, so the page is see-through */
+  html.scan-under, body.scan-under, :root[data-glass] body.scan-under{background:transparent !important;}
+  body.scan-under::before, body.scan-under::after{display:none !important;}
+  body.scan-under .topbar, body.scan-under .tabbar, body.scan-under #view, body.scan-under #detailPanel{visibility:hidden;}
+  body.scan-under .scan-frame.size-full{visibility:visible; background:transparent;}
+  body.scan-under #scanNative{visibility:hidden;}
+  .scan-full-top{position:absolute; left:.6rem; top:calc(.7rem + env(safe-area-inset-top)); display:flex; align-items:center; gap:.5rem; z-index:5; color:#fff; font-size:.8rem;}
+  .scan-full-top .scan-full-exit{background:rgba(13,11,18,.72); padding:.45rem .8rem; max-width:55vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .scan-full-top .scan-full-exit.on{background:var(--accent); color:var(--on-accent);}
+  .scan-top-n{padding:.45rem .7rem; border-radius:999px; background:rgba(13,11,18,.72);}
+  .scan-stats{position:absolute; left:.6rem; top:.6rem; max-width:calc(100% - 4.4rem); padding:.25rem .55rem; border-radius:8px; background:rgba(13,11,18,.72); color:#fff; font-family:var(--font-mono); font-size:.66rem; z-index:4; pointer-events:none;}
+  .scan-frame.size-full .scan-stats{top:calc(3.6rem + env(safe-area-inset-top));}
+  .scan-hud.no{background:rgba(146,64,14,.88);}
+  .scan-opt-wide{grid-column:1 / -1;}
+  .scan-opt-wide .cam-chip{display:inline-flex; align-items:center; gap:.3rem; padding:.35rem .8rem; font-size:.8rem;}
+  .scan-lock-on{display:flex; flex-wrap:wrap; gap:.35rem; margin:.2rem 0 .7rem;}
+  .scan-lock-on .cam-chip{display:inline-flex; align-items:center; gap:.3rem; padding:.3rem .7rem;}
+  .scan-lock-list{max-height:42vh; overflow-y:auto; margin-top:.6rem; border:1px solid var(--line); border-radius:var(--radius-m);}
+  .scan-lock-row{display:flex; align-items:center; gap:.6rem; width:100%; padding:.6rem .75rem; border:none; border-bottom:1px solid var(--line); background:none; color:var(--ink); font:inherit; font-size:.86rem; text-align:left; cursor:pointer;}
+  .scan-lock-row span:nth-of-type(1){flex:none;} .scan-lock-row > span:last-of-type{flex:1; min-width:0;}
+  .scan-lock-row b{font-family:var(--font-mono); font-size:.74rem; color:var(--ink-soft);}
+  .scan-lock-row.on{background:var(--accent-soft); color:var(--accent-strong);}
   .scan-full-bar{position:absolute; left:.6rem; right:.6rem; bottom:calc(.7rem + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:.6rem; padding:.45rem .6rem; border-radius:999px; background:rgba(13,11,18,.72); color:#fff; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); z-index:5;}
   .scan-full-bar input[type=range]{flex:1; accent-color:#fff;}
   .scan-full-bar .cam-v{color:#fff;}
@@ -1732,6 +1754,8 @@ window.runSplash = function(el, opts){
       <div class="scan-hud" id="scanHud" hidden></div>
       <button type="button" class="scan-torch" id="scanTorchBtn" hidden aria-label="Luz" title="Luz"></button>
       <div class="scan-focus-ring" id="scanFocusRing"></div>
+      <div class="scan-full-top" id="scanFullTop" hidden></div>
+      <div class="scan-stats" id="scanStats" hidden></div>
       <div class="scan-full-bar" id="scanFullBar" hidden></div>
     </div>
     <canvas id="scanCanvas"></canvas>
@@ -4352,7 +4376,7 @@ function openAddDetailsModal(card, existingItem, overrides, target){
     if(isQueueMode){
       const qi = state.scanQueue.find(function(x){ return x.qid === target.qid; });
       if(qi){
-        Object.assign(qi, {card: card, quantity: curQty, foil: foilVal, condition: conditionVal, lang: langVal, binderId: binderVal, langState: null});
+        Object.assign(qi, {card: card, quantity: curQty, foil: foilVal, condition: conditionVal, lang: langVal, binderId: binderVal, langState: null, ed: null});
         saveScanQueue();
         renderScanQueue();
       }
@@ -4825,7 +4849,7 @@ const SCAN_ACCEPT = 44;   // differing bits (of 256) for a match at all
 const SCAN_STRONG = 26;   // …for a match good enough on a single frame
 const SCAN_MARGIN = 8;    // the best other card must be at least this much further away
 const scanDB = {status: 'idle', ready: false, meta: null, names: null, sets: null, rows: null, pct: 0, worker: null, mainDb: null, checkedAt: 0, loading: null};
-const SCAN = {running: false, busy: false, cand: null, candCount: 0, locked: null, lockMiss: 0, lastQuad: null, lastQuadAt: 0, cardCache: new Map(), reqId: 0, pending: new Map(), audio: null, timer: null, torch: false};
+const SCAN = {running: false, busy: false, cand: null, candCount: 0, locked: null, lockMiss: 0, lastQuad: null, lastQuadAt: 0, cardCache: new Map(), reqId: 0, pending: new Map(), audio: null, timer: null, torch: false, seq: 0, lockMissAt: 0, otherName: null, fps: 0, doneAt: 0};
 
 /* fingerprints on the device: their own little database, apart from the collection's */
 function hdbOpen(){
@@ -4848,8 +4872,8 @@ function scanWorker(){
     const src = 'var HC = (' + hcFactory.toString() + ')();\nvar db = null;\n' +
       'onmessage = function(e){ var m = e.data;\n' +
       '  if(m.type === "db"){ db = new Uint32Array(m.buf); postMessage({type: "db"}); return; }\n' +
-      '  if(m.type === "id"){ var t = Date.now(), r = null; try{ r = db ? HC.identify({data: new Uint8ClampedArray(m.buf), width: m.w, height: m.h}, db, {extraQuads: m.extra || [], fast: m.fast || 0}) : null; }catch(err){}\n' +
-      '    postMessage({type: "id", id: m.id, list: r ? r.list : [], q: r ? r.q : null, ms: Date.now() - t}); }\n' +
+      '  if(m.type === "id"){ var t = Date.now(), r = null; try{ r = db ? HC.identify({data: new Uint8ClampedArray(m.buf), width: m.w, height: m.h}, db, {extraQuads: m.extra || [], fast: m.fast || 0, k: 24}) : null; if(r) r.h = Array.from(HC.hash(HC.warp({data: new Uint8ClampedArray(m.buf), width: m.w, height: m.h}, r.q, 104, 146))); }catch(err){}\n' +
+      '    postMessage({type: "id", id: m.id, list: r ? r.list : [], q: r ? r.q : null, h: r ? r.h : null, ms: Date.now() - t}); }\n' +
       '};';
     const w = new Worker(URL.createObjectURL(new Blob([src], {type: 'text/javascript'})));
     w.onmessage = function(e){ const m = e.data; if(m.type === 'id'){ const p = SCAN.pending.get(m.id); if(p){ SCAN.pending.delete(m.id); p(m); } } };
@@ -4874,6 +4898,8 @@ function scanIdentify(img, extra, fast){
 function setScanDb(rec){
   const idx = typeof rec.idx === 'string' ? JSON.parse(rec.idx) : rec.idx;
   scanDB.meta = rec.meta; scanDB.names = idx.nombres; scanDB.sets = idx.sets; scanDB.rows = idx.c;
+  scanDB.words = new Uint32Array(rec.bin); scanDB.byName = null; scanDB.canonSets = null;
+  if(NC.engine) nativeSendDb();
   const w = scanWorker(), copy = rec.bin.slice(0);
   if(w) w.postMessage({type: 'db', buf: copy}, [copy]); else scanDB.mainDb = new Uint32Array(copy);
   scanDB.ready = true; scanDB.status = 'ready';
@@ -4982,6 +5008,7 @@ function renderScanOptions(){
   const sc = scanSettings();
   const el = document.getElementById('scanOptions'); if(!el) return;
   el.innerHTML =
+    '<div class="scan-opt scan-opt-wide"><span>Edición</span><button type="button" class="cam-chip' + (scanLockSets().length ? ' on' : '') + '" id="scanLockBtn" title="Escanear solo cartas de unas ediciones">' + icon('layers', 13) + ' ' + esc(scanLockLabel()) + '</button></div>' +
     '<label class="scan-opt"><span>Idioma</span><select id="scanLangSel" class="text-input">' +
       '<option value="AUTO"' + (sc.lang === 'AUTO' ? ' selected' : '') + '>Auto (detectar)</option>' +
       LANGS.map(function(l){ return '<option value="' + l + '"' + (sc.lang === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></label>' +
@@ -4991,9 +5018,10 @@ function renderScanOptions(){
       Object.keys(CONDITION_NAMES).map(function(c){ return '<option value="' + c + '"' + (sc.cond === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
     '<label class="scan-opt scan-opt-sw"><span>Foil</span><label class="switch" aria-label="Foil"><input type="checkbox" id="scanFoilChk"' + (sc.foil ? ' checked' : '') + '><span class="track"></span><span class="thumb"></span></label></label>' +
     '<label class="scan-opt scan-opt-sw"><span>Sonido</span><label class="switch" aria-label="Sonido"><input type="checkbox" id="scanSoundChk"' + (sc.sound ? ' checked' : '') + '><span class="track"></span><span class="thumb"></span></label></label>';
-  const save = function(){ const fb = document.getElementById('scanLangFbSel'); state.settings.scan = {lang: document.getElementById('scanLangSel').value, langFallback: fb ? fb.value : (sc.langFallback || 'EN'), cond: document.getElementById('scanCondSel').value, foil: document.getElementById('scanFoilChk').checked, sound: document.getElementById('scanSoundChk').checked}; saveSettings(); };
+  const save = function(){ const fb = document.getElementById('scanLangFbSel'); state.settings.scan = Object.assign({}, state.settings.scan, {lang: document.getElementById('scanLangSel').value, langFallback: fb ? fb.value : (sc.langFallback || 'EN'), cond: document.getElementById('scanCondSel').value, foil: document.getElementById('scanFoilChk').checked, sound: document.getElementById('scanSoundChk').checked}); saveSettings(); };
   ['scanLangSel', 'scanLangFbSel', 'scanCondSel', 'scanFoilChk', 'scanSoundChk'].forEach(function(id){ const el2 = document.getElementById(id); if(el2) el2.addEventListener('change', save); });
   document.getElementById('scanLangSel').addEventListener('change', function(){ renderScanOptions(); });
+  document.getElementById('scanLockBtn').addEventListener('click', openScanLock);
 }
 function scanSettings(){ return Object.assign({lang: 'AUTO', langFallback: 'EN', cond: 'NM', foil: false, sound: true}, state.settings.scan || {}); }
 function applyScanMode(){
@@ -5003,7 +5031,7 @@ function applyScanMode(){
   document.getElementById('scanCardGuide').hidden = !vis;
   document.getElementById('captureBtn').hidden = vis;
   document.getElementById('scanHud').hidden = !vis;
-  if(vis && !SCAN.running){ SCAN.running = true; SCAN.cand = null; SCAN.locked = null; scanHud('Buscando carta…'); scanLoop(); }
+  if(vis && !SCAN.running){ SCAN.running = true; SCAN.cand = null; SCAN.locked = null; scanHud('Buscando carta…'); if(NC.engine) nativeConfig(); else scanLoop(); }
   camApplyLayout();
 }
 async function startCamera(){
@@ -5023,7 +5051,7 @@ async function startCamera(){
     document.getElementById('scanGuide').hidden = false;
     applyScanMode();
     await camOnStart();
-    if(scanSettings().lang === 'AUTO') setTimeout(function(){ slWorker().catch(function(){}); }, 1500); // the name reader, ready for the first card
+    if(scanSettings().lang === 'AUTO' && !NC.engine) setTimeout(function(){ slWorker().catch(function(){}); }, 1500); // the name reader, ready for the first card
   }catch(err){
     toast('No se pudo activar la cámara: '+(err.message||'permiso denegado'));
   }
@@ -5063,7 +5091,7 @@ function guideQuad(img){
 async function scanLoop(){
   if(!SCAN.running) return;
   if(document.hidden || SCAN.busy || state.tab !== 'scan'){ SCAN.timer = setTimeout(scanLoop, 400); return; }
-  const img = grabFrame();
+  const t0 = performance.now(), img = grabFrame();
   if(!img){ SCAN.timer = setTimeout(scanLoop, 200); return; }
   SCAN.busy = true;
   const extra = [];
@@ -5074,39 +5102,53 @@ async function scanLoop(){
   try{ res = await scanIdentify(img, extra, extra.length); }catch(e){}
   SCAN.busy = false;
   if(!SCAN.running) return;
-  const j = judgeScan(res.list);
+  const t1 = performance.now(); if(SCAN.doneAt) SCAN.fps = SCAN.fps * 0.8 + 200 / Math.max(1, t1 - SCAN.doneAt); SCAN.doneAt = t1;
+  scanStats(t1 - t0, SCAN.fps);
+  const j = judgeScan(res.list, res.h);
   drawScanOverlay(res.q, w, h, j);
   if(j){ SCAN.lastQuad = res.q; SCAN.lastQuadAt = Date.now(); SCAN.lastW = w; }
   onScanFrame(j);
   SCAN.timer = setTimeout(scanLoop, 60);
 }
 /* list of nearest fingerprints → the card (by name) if it's clearly that one; null otherwise */
-function judgeScan(list){
+function judgeScan(list, h){
+  const lock = scanLockSets();
+  return judgeList(list, h) || (lock.length && list ? judgeList(list.filter(function(x){ const e = scanEntry(x.i != null ? x.i : x[0]); return e && lock.indexOf(e.set) > -1; }), h) : null);
+}
+function judgeList(list, h){
   if(!list || !list.length) return null;
+  if(Array.isArray(list[0])) list = list.map(function(x){ return {i: x[0], d: x[1]}; }); // (from the Android app)
   const best = list[0]; if(best.d > SCAN_ACCEPT) return null;
   const e0 = scanEntry(best.i); if(!e0) return null;
   const other = list.find(function(x){ const e = scanEntry(x.i); return e && e.name !== e0.name; });
   if(other && other.d - best.d < SCAN_MARGIN) return null;
   const same = list.filter(function(x){ const e = scanEntry(x.i); return e && e.name === e0.name && x.d <= best.d + 4; }).map(function(x){ return Object.assign(scanEntry(x.i), {d: x.d}); });
-  return {name: e0.name, d: best.d, entries: same, strong: best.d <= SCAN_STRONG};
+  const near = list.filter(function(x){ const e = scanEntry(x.i); return e && e.name === e0.name; }).map(function(x){ return x.i; });
+  return {name: e0.name, d: best.d, entries: same, near: near, h: h || null, strong: best.d <= SCAN_STRONG};
 }
 /* same picture in several editions (reprints with identical art): keep the edition of the previous card */
 function pickScanEntry(j){
+  if(scanLockSets().length){ const r = scanRows(j); if(r.length) return scanGuess(r); }
   const last = state.scanQueue.length ? state.scanQueue[state.scanQueue.length - 1].card : null;
   if(last && j.entries.length > 1){ const s = j.entries.find(function(e){ return e.set === last.set; }); if(s) return s; }
   return j.entries[0];
 }
 function onScanFrame(j){
   if(SCAN.locked){
-    if(j && j.name === SCAN.locked){ SCAN.lockMiss = 0; return; }
-    if(++SCAN.lockMiss < 3 && !(j && j.strong)) return;
-    SCAN.locked = null; scanHud('Buscando carta…');
+    const now = Date.now();
+    if(j && j.name === SCAN.locked){ SCAN.lockMiss = 0; SCAN.otherName = null; return; }
+    if(!SCAN.lockMiss++) SCAN.lockMissAt = now;
+    // another card for sure: at once (the app looks many times a second, so it has to see it twice); just not seen: after a moment
+    const other = j && j.strong && (!NC.engine || SCAN.otherName === j.name); SCAN.otherName = j ? j.name : null;
+    if((SCAN.lockMiss < 3 || (NC.engine && now - SCAN.lockMissAt < 800)) && !other) return;
+    SCAN.locked = null; SCAN.otherName = null; scanHud('Buscando carta…');
   }
   if(!j){ SCAN.cand = null; SCAN.candCount = 0; scanHud('Buscando carta…'); return; }
   if(SCAN.cand && SCAN.cand.name === j.name) SCAN.candCount++; else { SCAN.cand = j; SCAN.candCount = 1; }
-  if(j.strong || SCAN.candCount >= 2){
+  if(NC.engine ? SCAN.candCount >= (j.strong ? 2 : 3) : j.strong || SCAN.candCount >= 2){
     SCAN.locked = j.name; SCAN.lockMiss = 0; SCAN.cand = null; SCAN.candCount = 0;
-    acceptScan(pickScanEntry(j));
+    if(scanLockSets().length && !scanRows(j).length){ SCAN.seq++; scanHud('No es de ' + scanLockLabel() + ': ' + j.name, 'no'); return; }
+    if(NC.engine) acceptNative(j); else acceptScan(pickScanEntry(j));
   } else scanHud(j.name + '…');
 }
 async function scryCardBySetNumber(set, cn){
@@ -5212,7 +5254,7 @@ async function scanPhotos(files){
     try{
       const img = await fileToImage(files[i], 1400);
       const keep = scanSettings().lang === 'AUTO' ? new ImageData(new Uint8ClampedArray(img.data), img.width, img.height) : null;
-      const r = await scanIdentify(img, []); j = judgeScan(r.list);
+      const r = await scanIdentify(img, []); j = judgeScan(r.list, r.h);
       if(j && keep) crops = slCrops(keep, r.q);
     }catch(e){}
     if(j) found.push({file: files[i], entry: pickScanEntry(j), crops: crops}); else missing.push(files[i]);
@@ -5317,7 +5359,7 @@ function slWorker(){
   })().catch(function(e){ SL.loading = null; throw e; });
   return SL.loading;
 }
-async function slRead(canvas){ const w = await slWorker(); const r = await w.recognize(canvas); return String(r && r.data && r.data.text || '').replace(/\s+/g, ' ').trim(); }
+async function slRead(canvas){ if(typeof canvas === 'string') return canvas; /* already read by the app */ const w = await slWorker(); const r = await w.recognize(canvas); return String(r && r.data && r.data.text || '').replace(/\s+/g, ' ').trim(); }
 /* this printing's name in another language (null if it wasn't printed in it) */
 async function slPrinted(card, lang){
   const key = card.set + '/' + card.collector_number + '/' + lang;
@@ -5388,29 +5430,172 @@ function scanLangBadgeHTML(item){
   if(item.langState === 'auto') return '<span class="badge" title="Idioma detectado">' + esc(item.lang || 'EN') + ' ' + icon('sparkle', 9) + '</span>';
   return '<span class="badge">' + esc(item.lang || 'EN') + '</span>';
 }
+/* ---------- Scanner: which printing ----------
+   The picture says which card it is, but many printings share it. What settles it: the editions chosen by hand
+   («Edición»: only those count) and, in the Android app, the card's bottom line («R 0123 / MH3 • EN», or
+   «123/350» on cards from before 2014). */
+const SCAN_LANG_CODES = {EN: 'EN', SP: 'ES', ES: 'ES', FR: 'FR', DE: 'DE', IT: 'IT', PT: 'PT', JP: 'JA', JA: 'JA', KR: 'KO', KO: 'KO', RU: 'RU', CS: 'ZHS', CT: 'ZHT'};
+function scanLockSets(){ const s = scanSettings().sets; return Array.isArray(s) ? s : []; }
+/* every printing of the card in j (the chosen editions only), with how different its picture is, closest first */
+function scanRows(j){
+  if(!scanDB.byName){ scanDB.byName = new Map(); scanDB.rows.forEach(function(r, i){ const a = scanDB.byName.get(r[2]); if(a) a.push(i); else scanDB.byName.set(r[2], [i]); }); }
+  const lock = scanLockSets(), first = j.entries[0], near = new Map(j.entries.map(function(e){ return [e.i, e.d]; }));
+  let rows = (scanDB.byName.get(scanDB.rows[first.i][2]) || []).map(function(i){ return Object.assign(scanEntry(i), {d: j.h && scanDB.words ? HC.dist(scanDB.words, i * 8, j.h) : near.has(i) ? near.get(i) : 99}); });
+  if(lock.length) rows = rows.filter(function(r){ return lock.indexOf(r.set) > -1; });
+  return rows.sort(function(a, b){ return a.d - b.d || a.i - b.i; });
+}
+/* nothing settles it: the edition of the previous card, then the closest picture (plain numbers before special ones) */
+function scanGuess(rows){
+  const last = state.scanQueue.length ? state.scanQueue[state.scanQueue.length - 1].card : null;
+  const same = last && rows.find(function(r){ return r.set === last.set && r.d <= rows[0].d + 10; });
+  return same || rows.slice().sort(function(a, b){ return a.d - b.d || /\D/.test(a.cn) - /\D/.test(b.cn); })[0];
+}
+const SCAN_LOOKALIKE = {O: '0', Q: '0', D: '0', I: '1', L: '1', S: '5', B: '8', Z: '2', G: '6'};
+function scanCanon(s){ return String(s).toUpperCase().replace(/[OQDILSBZG]/g, function(c){ return SCAN_LOOKALIKE[c]; }); }
+function scanNum(s){ const c = scanCanon(s); return /^\d+$/.test(c) ? parseInt(c, 10) : null; }
+/* what's printed on that printing: promos carry their set's code, The List the original card's */
+function scanPrinted(r){
+  const m = String(r.cn).match(/^(?:([A-Z0-9]{3,4})-)?[a-z]{0,2}(\d+)(.*)$/i) || [];
+  let set = r.set, alt = false;
+  if(m[1]){ set = m[1].toLowerCase(); alt = true; }
+  else if(set.length === 4 && set[0] === 'p' && scanDB.sets.indexOf(set.slice(1)) > -1){ set = set.slice(1); alt = true; }
+  return {set: scanCanon(set), num: m[2] ? parseInt(m[2], 10) : null, extra: !!m[3] || alt};
+}
+/* lines read at the bottom of the card + its printings → {entry, sure, lang, any} (nulls for what can't be told) */
+function footRead(lines, rows){
+  const out = {entry: null, sure: false, lang: null, any: false}, nums = new Map(), sets = new Set(), loose = new Set(), pairs = [];
+  const printed = rows.map(scanPrinted), mySets = new Set(printed.map(function(p){ return p.set; }));
+  if(!scanDB.canonSets) scanDB.canonSets = new Set(scanDB.sets.filter(function(s){ return s.length < 5; }).map(scanCanon));
+  const langOf = function(t, lax){
+    for(const k of Object.keys(SCAN_LANG_CODES)) if(t === k || scanCanon(t) === scanCanon(k)) return SCAN_LANG_CODES[k];
+    return lax && t.length === 3 ? langOf(t.slice(0, 2)) : null; // the brush before the artist's name, read as a letter
+  };
+  lines.forEach(function(line){
+    const raw = String(line).toUpperCase().replace(/[–—]/g, '-');
+    const legal = /WIZARD|COAST|©|™|\bINC\b|ALL RIGHTS/.test(raw);
+    let m, re = /(?:^|[^0-9A-Z])([0-9OQDILSBZG]{1,4})[A-Z★*]?\s?\/\s?[0-9OQDILSBZG]{2,4}(?![0-9])/g; // 123/350
+    while((m = re.exec(raw))){ const n = scanNum(m[1]); if(n != null && /\d/.test(m[1])) nums.set(n, 3); }
+    re = /(?:^|[^0-9A-Z])[CURMLSTPB8]\s?([0-9OQDILSBZG]{4})(?![0-9])/g; // R 0123
+    while((m = re.exec(raw))){ const n = scanNum(m[1]); if(n != null && /\d/.test(m[1])) nums.set(n, 3); }
+    re = /(?:^|[^0-9A-Z\/])([0-9]{3,4})(?![0-9\/])/g; // 123 on its own (not the year of the small print)
+    while((m = re.exec(raw))){ const n = parseInt(m[1], 10); if(!(n >= 1993 && n <= 2100) && !legal && !nums.has(n)) nums.set(n, 2); }
+    const tok = raw.replace(/[^0-9A-Z]+/g, ' ').trim().split(' ').filter(Boolean);
+    tok.forEach(function(t, i){
+      const c = scanCanon(t);
+      if(i < 2 && tok[i + 1]) pairs.push([c, langOf(tok[i + 1]), tok[i + 1]]);
+      if(t.length >= 3 && t.length <= 4 && mySets.has(c)) loose.add(c);
+      // «ONE IN»: this card's edition at the start of the line, with a blurred language next to it
+      if(i === 0 && t.length >= 3 && t.length <= 4 && mySets.has(c) && tok[1] && tok[1].length === 2 && Object.keys(SCAN_LANG_CODES).some(function(k){ return k[0] === tok[1][0] || k[1] === tok[1][1]; })) sets.add(c);
+      // «MH3 EN», or stuck together «MH3EN»
+      if(t.length >= 3 && t.length <= 4 && scanDB.canonSets.has(c) && tok[i + 1]){ const l = langOf(tok[i + 1], mySets.has(c)); if(l){ sets.add(c); if(!out.lang || mySets.has(c)) out.lang = l; } }
+      if(t.length >= 5 && t.length <= 6){ const a = scanCanon(t.slice(0, -2)), l = langOf(t.slice(-2)); if(l && mySets.has(a)){ sets.add(a); out.lang = l; } }
+    });
+  });
+  out.any = nums.size > 0 || sets.size > 0;
+  if(!out.any) return out;
+  const inSet = Array.from(sets).filter(function(s){ return mySets.has(s); }), best = rows.length ? rows[0].d : 0;
+  let pick = null, top = 0;
+  rows.forEach(function(r, i){ // number and edition both read
+    const p = printed[i], n = p.num != null && nums.get(p.num), s = sets.has(p.set) ? 3 : loose.has(p.set) ? 2 : 0;
+    if(!n || !s) return;
+    const sc = n + s - (p.extra ? 0.5 : 0) - Math.min(0.4, r.d / 256);
+    if(sc > top){ top = sc; pick = r; }
+  });
+  if(pick){ out.entry = pick; out.sure = true; return out; }
+  if(inSet.length === 1){ // only the edition: the closest picture of it
+    const c = rows.filter(function(r, i){ return printed[i].set === inSet[0]; }), plain = c.filter(function(r){ return !scanPrinted(r).extra; }), a = plain.length ? plain : c;
+    out.entry = a[0]; out.sure = a.length === 1 || a[1].d > a[0].d + 10;
+    return out;
+  }
+  if(!sets.size){ // only the number (before 2014): among the printings with this same picture
+    const c = rows.filter(function(r, i){ return r.d <= best + 12 && nums.get(printed[i].num) === 3 && !printed[i].extra; });
+    if(c.length === 1){
+      out.entry = c[0]; out.sure = true;
+      // the edition read with one letter wrong («OT) DE»): the language next to it still counts
+      const ps = scanPrinted(c[0]).set, near = pairs.find(function(x){ return x[1] && x[0].length >= 2 && editDistance(x[0], ps) <= 1; });
+      if(near) out.lang = near[1];
+    }
+  }
+  return out;
+}
+/* ---- «Edición»: scan only some editions ---- */
+function scanLockLabel(){ const l = scanLockSets(); return l.length ? l.slice(0, 3).map(function(s){ return s.toUpperCase(); }).join(', ') + (l.length > 3 ? ' +' + (l.length - 3) : '') : 'Todas'; }
+function setScanLock(sets){ state.settings.scan = Object.assign(scanSettings(), {sets: sets}); saveSettings(); SCAN.locked = null; SCAN.cand = null; renderScanOptions(); renderScanTop(); }
+async function openScanLock(){
+  let chosen = scanLockSets().slice(), all = scanDB.sets ? scanDB.sets.map(function(c){ return {code: c, name: c.toUpperCase(), released_at: ''}; }) : [];
+  openModal('<h3 class="modal-title">' + icon('layers', 20) + ' Edición</h3>' +
+    '<p class="section-note" style="margin-top:0;">Si vas a escanear cartas de una o varias ediciones (sobres, una caja…), elígelas: solo se añadirán cartas de esas.</p>' +
+    '<div class="scan-lock-on" id="scanLockOn"></div>' +
+    '<input id="scanLockSearch" class="text-input" placeholder="Nombre o código (MH3, Bloomburrow…)" autocomplete="off">' +
+    '<div class="scan-lock-list" id="scanLockList"></div>' +
+    '<button class="btn btn-primary btn-block" id="scanLockDone" style="margin-top:.8rem;">Listo</button>');
+  const q = document.getElementById('scanLockSearch'), list = document.getElementById('scanLockList'), on = document.getElementById('scanLockOn');
+  const nameOf = function(c){ const s = all.find(function(x){ return x.code === c; }); return s ? s.name : c.toUpperCase(); };
+  const draw = function(){
+    if(!list.isConnected) return;
+    on.innerHTML = chosen.length ? chosen.map(function(c){ return '<button type="button" class="cam-chip on" data-code="' + esc(c) + '" title="Quitar">' + esc(nameOf(c)) + ' ' + icon('x', 11) + '</button>'; }).join('') + '<button type="button" class="cam-chip" data-code="">Quitar todas</button>' : '<span class="cam-note">Ahora: todas las ediciones.</span>';
+    const t = slNorm(q.value), hit = all.filter(function(s){ return !t || s.code === t || slNorm(s.name).indexOf(t) > -1 || s.code.indexOf(t) === 0; }).sort(function(a, b){ return (b.code === t) - (a.code === t); }).slice(0, 60);
+    list.innerHTML = hit.map(function(s){ return '<button type="button" class="scan-lock-row' + (chosen.indexOf(s.code) > -1 ? ' on' : '') + '" data-code="' + esc(s.code) + '">' + setIconSpanHTML(s.code) + '<span>' + esc(s.name) + '</span><b>' + esc(s.code.toUpperCase()) + '</b>' + (chosen.indexOf(s.code) > -1 ? icon('check', 15) : '') + '</button>'; }).join('') || '<p class="section-note">Ninguna edición con ese nombre.</p>';
+  };
+  const click = function(e){ const b = e.target.closest('button[data-code]'); if(!b) return; const c = b.dataset.code; chosen = !c ? [] : chosen.indexOf(c) > -1 ? chosen.filter(function(x){ return x !== c; }) : chosen.concat(c); setScanLock(chosen); draw(); };
+  list.addEventListener('click', click); on.addEventListener('click', click); q.addEventListener('input', draw);
+  document.getElementById('scanLockDone').addEventListener('click', function(){ closeModal(); });
+  draw();
+  try{ const have = new Set(scanDB.sets || []); const sets = await scryAllSets(); all = sets.filter(function(s){ return !have.size || have.has(s.code); }); draw(); }catch(e){} // offline: just the codes
+}
+/* full screen: the chosen edition and how many cards so far */
+function renderScanTop(){
+  const el = document.getElementById('scanFullTop'); if(!el) return;
+  const full = document.body.classList.contains('scan-full'); el.hidden = !full; if(!full) return;
+  const n = state.scanQueue.reduce(function(a, x){ return a + x.quantity; }, 0), lock = scanLockSets().length;
+  const html = '<button type="button" class="scan-full-exit' + (lock ? ' on' : '') + '" id="scanTopLock">' + icon('layers', 15) + ' ' + esc(lock ? scanLockLabel() : 'Edición') + '</button><span class="scan-top-n">' + n + (n === 1 ? ' carta' : ' cartas') + '</span>';
+  if(el._html === html) return; el._html = html; el.innerHTML = html;
+  document.getElementById('scanTopLock').addEventListener('click', openScanLock);
+}
+/* «Ver tiempos»: how long each look takes, to compare */
+function scanStats(ms, fps, age){
+  const el = document.getElementById('scanStats'); if(!el) return;
+  const on = !!camSettings().stats && !!SCAN.stream; el.hidden = !on; if(!on) return;
+  const now = Date.now(); if(now - (SCAN.statAt || 0) < 400) return; SCAN.statAt = now;
+  el.textContent = (NC.engine ? 'Nuevo' : IN_APP ? 'Anterior' : 'Web') + ' · ' + Math.round(ms) + ' ms por imagen · ' + (Math.round(fps * 10) / 10).toLocaleString('es-ES') + '/s' + (NC.engine && NC.readMs ? ' · texto ' + NC.readMs + ' ms' : '');
+}
 /* ---------- Android app: the phone's own camera ----------
-   The app opens the camera itself (so the zoom reaches the wide angle, 0,5×) and hands the page the latest
-   picture at https://camara.terreta.invalid/frame.jpg; here it's drawn on a canvas that takes the <video>'s
-   place. A stand-in «track» turns the camera panel's zoom / light / focus into calls to the app. */
+   Two ways. The new one (scanOpen, app 1.0.2 on): the app itself looks at every camera picture, finds the card
+   and compares fingerprints (the same code as HC, in Java) and reads its printed text; the page only gets
+   {list, q, h} for each picture and decides. In full screen the camera shows directly behind the page, which
+   turns transparent (body.scan-under). The old one (camStart; «Motor: Anterior», or while there are no
+   fingerprints): the app hands over pictures at https://camara.terreta.invalid/frame.jpg, drawn on a canvas that
+   takes the <video>'s place, and the page recognises them as in the browser. In both, a stand-in «track» turns
+   the camera panel's zoom / light / focus into calls to the app. */
 const NATIVE_CAM = IN_APP && typeof TerretaNative.camStart === 'function';
-const NC = {on: false, waiters: [], n: 0, loop: 0, zoom: 1};
+const NATIVE_SCAN = NATIVE_CAM && typeof TerretaNative.scanOpen === 'function';
+const NC = {on: false, engine: false, under: false, size: null, sizeWait: [], waiters: [], n: 0, loop: 0, zoom: 1, cfg: null, cfgTimer: null, reads: new Map(), readId: 0, stat: null, readMs: 0};
 window.__terretaCam = {
-  onState: function(s){ const w = NC.waiters; NC.waiters = []; w.forEach(function(f){ f(s); }); }
+  onState: function(s){ const w = NC.waiters; NC.waiters = []; w.forEach(function(f){ f(s); }); },
+  onSize: function(s){ NC.size = [s.w, s.h]; const w = NC.sizeWait; NC.sizeWait = []; w.forEach(function(f){ f(); }); nativeConfig(); },
+  onScan: function(m){ nativeScanned(m); },
+  onRead: function(m){ const f = NC.reads.get(m.token); if(f){ NC.reads.delete(m.token); f(m); } }
 };
 function nativeCamStream(){
+  const engine = NATIVE_SCAN && scanDB.ready && camSettings().engine !== 'web';
+  if(engine){
+    nativeSendDb();
+    if(!camSettings().nativeSeen) saveCamSettings({nativeSeen: true, size: 'full'}); // first time: full screen, where the camera is smoothest
+  }
   return new Promise(function(resolve, reject){
     let done = false;
     const t = setTimeout(function(){ if(done) return; done = true; reject(new Error('la cámara no responde')); }, 60000); // (the permission question may take a while)
     NC.waiters.push(function(s){
       if(done) return; done = true; clearTimeout(t);
       if(!s || !s.ok){ reject(new Error(s && s.error || 'no se pudo abrir la cámara')); return; }
-      resolve(nativeStream(s));
+      resolve(nativeStream(s, engine));
     });
-    try{ TerretaNative.camStart(); }catch(e){ done = true; clearTimeout(t); reject(e); }
+    NC.size = null; NC.cfg = null; NC.under = engine && camSettings().size === 'full';
+    try{ if(engine) TerretaNative.scanOpen(NC.under); else TerretaNative.camStart(); }catch(e){ done = true; clearTimeout(t); reject(e); }
   });
 }
-function nativeStream(s){
-  NC.on = true; NC.zoom = s.zoom || 1;
+function nativeStream(s, engine){
+  NC.on = true; NC.engine = engine; NC.zoom = s.zoom || 1; NC.stat = null;
   const track = {
     kind: 'video', label: 'Cámara del móvil', readyState: 'live',
     getCapabilities: function(){ return {zoom: {min: s.minZoom, max: s.maxZoom, step: 0.01}, torch: !!s.torch, focusMode: ['continuous', 'single-shot'], pointsOfInterest: true}; },
@@ -5421,17 +5606,23 @@ function nativeStream(s){
       if(typeof a.torch === 'boolean') TerretaNative.camTorch(a.torch);
       if(a.pointsOfInterest && a.pointsOfInterest[0]) TerretaNative.camFocus(a.pointsOfInterest[0].x, a.pointsOfInterest[0].y);
     },
-    stop: function(){ if(this.readyState === 'ended') return; this.readyState = 'ended'; NC.on = false; NC.loop++; try{ TerretaNative.camStop(); }catch(e){} }
+    stop: function(){ if(this.readyState === 'ended') return; this.readyState = 'ended'; nativeStopped(); try{ TerretaNative.camStop(); }catch(e){} }
   };
   nativeFrames();
-  return {native: true, getVideoTracks: function(){ return [track]; }, getTracks: function(){ return [track]; }};
+  if(engine) NC.cfgTimer = setInterval(nativeConfig, 400); // a sheet opened, another tab, the phone turned…
+  return {native: true, engine: engine, getVideoTracks: function(){ return [track]; }, getTracks: function(){ return [track]; }};
 }
-/* keep the canvas showing the camera's latest picture (about 20 a second) */
+function nativeStopped(){
+  NC.on = false; NC.engine = false; NC.under = false; NC.size = null; NC.cfg = null; NC.loop++; clearInterval(NC.cfgTimer);
+  NC.reads.forEach(function(f){ f({none: true}); }); NC.reads.clear();
+  document.body.classList.remove('scan-under'); document.documentElement.classList.remove('scan-under');
+}
+/* keep the canvas showing the camera's latest picture (not needed when the camera shows behind the page) */
 async function nativeFrames(){
   const id = ++NC.loop, c = document.getElementById('scanNative'), x = c.getContext('2d');
   while(NC.on && id === NC.loop){
     const t0 = performance.now();
-    try{
+    if(!NC.under) try{
       const r = await fetch('https://camara.terreta.invalid/frame.jpg?n=' + (NC.n++), {cache: 'no-store'});
       if(r.status === 200){
         const bmp = await createImageBitmap(await r.blob());
@@ -5439,20 +5630,101 @@ async function nativeFrames(){
         const resized = c.width !== bmp.width || c.height !== bmp.height;
         if(resized){ c.width = bmp.width; c.height = bmp.height; }
         x.drawImage(bmp, 0, 0); bmp.close();
-        if(resized) c.dispatchEvent(new Event('resize'));
+        if(resized && !NC.engine) c.dispatchEvent(new Event('resize'));
       }
     }catch(e){}
     const dt = performance.now() - t0;
-    await sleep(Math.max(15, 45 - dt));
+    await sleep(NC.under ? 200 : Math.max(15, 45 - dt));
   }
 }
 /* wait for the first picture (the page needs its size) */
 function nativeFirstFrame(){
+  if(NC.engine) return new Promise(function(resolve){ if(NC.size) return resolve(); NC.sizeWait.push(resolve); setTimeout(resolve, 4000); });
   const c = document.getElementById('scanNative');
   return new Promise(function(resolve){
     const t0 = Date.now();
     (function w(){ if(c.width > 0 || Date.now() - t0 > 4000) resolve(); else setTimeout(w, 50); })();
   });
+}
+/* the fingerprints go to the app once (and when there are new ones); it keeps them */
+function nativeSendDb(){
+  const id = scanDB.meta && scanDB.meta.id; if(!id || !scanDB.words) return;
+  try{
+    if(TerretaNative.scanHasDb(id)) return;
+    const b = new Uint8Array(scanDB.words.buffer, scanDB.words.byteOffset, scanDB.words.byteLength), P = 393216; // (a multiple of 3: whole base64 pieces)
+    for(let o = 0; o < b.length; o += P){
+      const part = b.subarray(o, o + P); let s = '';
+      for(let i = 0; i < part.length; i += 16384) s += String.fromCharCode.apply(null, part.subarray(i, i + 16384));
+      TerretaNative.scanDbPart(id, btoa(s), o === 0, o + P >= b.length);
+    }
+  }catch(e){}
+}
+/* full screen: the camera shows behind the page; otherwise, on the canvas */
+function nativeUnder(full){
+  const on = NC.engine && full;
+  document.body.classList.toggle('scan-under', on); document.documentElement.classList.toggle('scan-under', on);
+  if(NC.engine && on !== NC.under){ NC.under = on; try{ TerretaNative.scanBehind(on); }catch(e){} }
+}
+/* tell the app which part of the picture is on screen and where the guide is; nothing while the scanner isn't in use */
+function nativeConfig(){
+  if(!NC.engine) return;
+  let j = '';
+  const R = SCAN.running && !document.hidden && state.tab === 'scan' && document.getElementById('modalRoot').hidden ? visibleRegion() : null;
+  if(R){
+    const fr = document.getElementById('scanFrame').getBoundingClientRect(), g = document.getElementById('scanCardGuide').getBoundingClientRect();
+    const n = function(v){ return +Math.max(-0.5, Math.min(1.5, v)).toFixed(4); };
+    const x0 = n((g.left - fr.left) / fr.width), x1 = n((g.right - fr.left) / fr.width), y0 = n((g.top - fr.top) / fr.height), y1 = n((g.bottom - fr.top) / fr.height);
+    j = JSON.stringify({x: n(R.sx / R.vw), y: n(R.sy / R.vh), w: n(R.visW / R.vw), h: n(R.visH / R.vh), guide: g.width ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] : null});
+  }
+  if(j === NC.cfg) return;
+  NC.cfg = j;
+  try{ TerretaNative.scanConfig(j); }catch(e){}
+}
+/* what the app saw in one camera picture */
+function nativeScanned(m){
+  if(!NC.engine || !SCAN.running || !NC.cfg || !scanDB.meta || m.db !== scanDB.meta.id) return;
+  const f = document.getElementById('scanFrame'), w = f.clientWidth, h = f.clientHeight;
+  const j = judgeScan(m.list, m.h);
+  drawScanOverlay(m.q && m.q.map(function(p){ return [p[0] * w, p[1] * h]; }), w, h, j);
+  NC.stat = m; scanStats(m.ms, m.fps, m.age);
+  onScanFrame(j);
+}
+/* the printed text of the card that looks like one of these fingerprints → {lines: [{t, z: 0 name | 1 type | 2 bottom line}]} or {none} */
+function nativeRead(ids){
+  return new Promise(function(resolve){
+    const id = ++NC.readId; NC.reads.set(id, function(m){ clearTimeout(t); if(m.ms) NC.readMs = m.ms; resolve(m); });
+    const t = setTimeout(function(){ if(NC.reads.delete(id)) resolve({none: true}); }, 2500);
+    try{ TerretaNative.scanRead(id, ids.join(',')); }catch(e){ NC.reads.delete(id); clearTimeout(t); resolve({none: true}); }
+  });
+}
+function nativeText(lines, z){ return lines.filter(function(l){ return l.z === z; }).map(function(l){ return l.t; }).join(' '); }
+/* a card recognised by the app: read its bottom line to know exactly which printing (and language) it is */
+async function acceptNative(j){
+  const seq = ++SCAN.seq, auto = scanSettings().lang === 'AUTO', mine = function(){ return SCAN.seq === seq; };
+  scanHud(j.name, 'ok'); scanBeep();
+  const rows = scanRows(j); // every printing of this card (only the chosen editions, if any), the closest picture first
+  const close = rows.filter(function(r){ return r.d <= rows[0].d + 10; });
+  let foot = {entry: null, lang: null}, name = '', type = '';
+  if(close.length > 1 || auto){
+    const ids = j.near, t0 = Date.now();
+    for(let k = 0; k < 3 && Date.now() - t0 < 900; k++){
+      const m = await nativeRead(ids); if(m.none) break;
+      const f = footRead(m.lines.filter(function(l){ return l.z === 2; }).map(function(l){ return l.t; }), rows);
+      if(f.entry && (!foot.entry || f.sure && !foot.sure)) foot = {entry: f.entry, sure: f.sure, lang: f.lang || foot.lang}; else if(f.lang && !foot.lang) foot.lang = f.lang;
+      const nm = nativeText(m.lines, 0), ty = nativeText(m.lines, 1); if(nm.length > name.length) name = nm; if(ty.length > type.length) type = ty;
+      if((foot.sure || close.length < 2) && (foot.lang || !auto)) break;
+      if(!f.any && k) break; // nothing there to read (an old card)
+    }
+  }
+  const entry = foot.entry || scanGuess(close);
+  const ed = foot.entry && foot.sure ? 'read' : close.length > 1 ? 'unsure' : null;
+  const card = await scryCardBySetNumber(entry.set, entry.cn);
+  if(!card){ toast('Sin conexión con Scryfall: no se ha podido añadir «' + entry.name + '». Quita la carta y vuelve a ponerla para reintentar.'); if(mine()) scanHud('Sin conexión: quita la carta y vuelve a ponerla'); return; }
+  const texts = auto && !foot.lang && (name || type) ? {name: name, name2: null, type: type} : null;
+  const item = addToScanQueue(card, {detect: !!texts, lang: auto ? foot.lang : null, unsure: auto && !foot.lang && !texts, ed: ed});
+  SCAN.lastAdded = item.qid;
+  if(texts && item.langState === 'pending') slQueue(item.qid, card, texts);
+  if(mine()) scanHud(card.name + ' · ' + String(card.set).toUpperCase() + (ed === 'unsure' ? '?' : '') + ' #' + card.collector_number + (item.quantity > 1 ? ' ×' + item.quantity : '') + (item.langState === 'pending' ? ' · Idioma…' : ' · ' + item.lang), 'ok', true);
 }
 /* ---------- Scanner: camera settings ----------
    Lens (the phone's other back cameras, e.g. the 0,5× wide angle, when the browser lists them), zoom (the
@@ -5466,7 +5738,7 @@ function saveCamSettings(patch){ state.settings.cam = Object.assign(camSettings(
 function camTrack(){ return SCAN.stream && SCAN.stream.getVideoTracks()[0]; }
 /* what shows the camera: the <video>, or in the Android app a canvas fed by the phone's own camera */
 function camVideo(){ return document.getElementById(SCAN.stream && SCAN.stream.native ? 'scanNative' : 'scanVideo'); }
-function camDims(v){ return v.tagName === 'CANVAS' ? [v.width, v.height] : [v.videoWidth, v.videoHeight]; }
+function camDims(v){ if(NC.engine && v.id === 'scanNative') return NC.size || [0, 0]; return v.tagName === 'CANVAS' ? [v.width, v.height] : [v.videoWidth, v.videoHeight]; }
 /* what the camera is asked for: the chosen lens (or the back camera) and the phone's own zoom */
 function camConstraints(o){
   o = o || {};
@@ -5509,6 +5781,7 @@ async function camListLenses(){
 }
 /* the smallest digital zoom: the whole camera picture in the view (1 when the view already shows all of it) */
 function camFit(){
+  if(NC.engine) return 1; // the phone's own zoom goes all the way
   const v = camVideo(), f = document.getElementById('scanFrame'), vd = camDims(v);
   const vw = vd[0], vh = vd[1], bw = f.clientWidth, bh = f.clientHeight;
   if(!vw || !vh || !bw || !bh) return 1;
@@ -5557,6 +5830,7 @@ function camApplyLayout(){
   const full = cs.size === 'full' && !!SCAN.stream;
   frame.classList.toggle('size-full', full);
   document.body.classList.toggle('scan-full', full);
+  nativeUnder(full); nativeConfig(); renderScanTop();
   const fb = document.getElementById('scanFullBar'); if(fb) fb.hidden = !full;
   const fc = document.getElementById('camFullCapture'), cb = document.getElementById('captureBtn'); if(fc && cb) fc.hidden = cb.hidden; // «Leer nombre» mode
   const v = camVideo(), d = CAM.dig || 1;
@@ -5656,13 +5930,17 @@ function renderCamPanel(keepOpen){
     focusHTML +
     '<div class="cam-note">' + notes.filter(Boolean).join(' ') + '</div>' +
     '<div class="cam-row"><span class="cam-l">' + icon('grid', 14) + ' Vista</span>' + sizeSeg + '</div>' +
-    '<div class="cam-row"><span class="cam-l">' + icon('cards', 14) + ' Guía</span><input type="range" id="camGuide" min="50" max="100" step="1" value="' + cs.guide + '"><b class="cam-v" id="camGuideV">' + cs.guide + ' %</b></div>';
+    '<div class="cam-row"><span class="cam-l">' + icon('cards', 14) + ' Guía</span><input type="range" id="camGuide" min="50" max="100" step="1" value="' + cs.guide + '"><b class="cam-v" id="camGuideV">' + cs.guide + ' %</b></div>' +
+    (NATIVE_SCAN ? '<div class="cam-row"><span class="cam-l">' + icon('sparkle', 14) + ' Motor</span><div class="segmented cam-seg" id="camEngineSeg"><button type="button" data-v="app"' + (cs.engine !== 'web' ? ' class="active"' : '') + '>Nuevo</button><button type="button" data-v="web"' + (cs.engine === 'web' ? ' class="active"' : '') + '>Anterior</button></div></div>' : '') +
+    '<div class="cam-row"><span class="cam-l">' + icon('clock', 14) + ' Tiempos</span><button type="button" class="cam-chip' + (cs.stats ? ' on' : '') + '" id="camStatsBtn">' + (cs.stats ? 'Se ven en la imagen' : 'Ver tiempos') + '</button></div>';
   if(fb) fb.innerHTML = (lenses.length ? '<button type="button" class="scan-full-exit" id="camFullLens" title="Cambiar de cámara">' + icon('camera', 16) + ' ' + esc(cur ? cur.short : 'Cámara') + '</button>' : '') +
     '<input type="range" id="camZoomFull" min="' + zr.min + '" max="' + zr.max + '" step="' + zr.step + '" value="' + CAM.zoom + '" aria-label="Zoom"><b class="cam-v" id="camZoomFullV">' + zLabel + '</b><button type="button" class="scan-full-exit" id="camFullCapture" hidden>' + icon('camera', 16) + ' Leer</button><button type="button" class="scan-full-exit" id="camFullExit">' + icon('x', 16) + ' Salir</button>';
   const zoomInput = function(id){ const r = document.getElementById(id); if(!r) return; r.addEventListener('input', function(){ const z = +r.value; ['camZoomV', 'camZoomFullV'].forEach(function(k){ const b = document.getElementById(k); if(b) b.textContent = camZoomLabel(z); }); CAM.zoom = z; CAM.dig = camSplit(z).d; camApplyLayout(); }); r.addEventListener('change', function(){ camSetZoom(+r.value); }); };
   zoomInput('camZoom'); zoomInput('camZoomFull');
   const g = document.getElementById('camGuide');
-  g.addEventListener('input', function(){ document.getElementById('camGuideV').textContent = g.value + ' %'; document.getElementById('scanFrame').style.setProperty('--guide-h', g.value + '%'); });
+  document.getElementById('camStatsBtn').addEventListener('click', function(){ saveCamSettings({stats: !camSettings().stats}); SCAN.statAt = 0; if(!camSettings().stats) document.getElementById('scanStats').hidden = true; renderCamPanel(true); });
+  document.querySelectorAll('#camEngineSeg button').forEach(function(b){ b.addEventListener('click', function(){ if((camSettings().engine === 'web') === (b.dataset.v === 'web')) return; saveCamSettings({engine: b.dataset.v}); stopCamera(); startCamera(); }); });
+  g.addEventListener('input', function(){ document.getElementById('camGuideV').textContent = g.value + ' %'; document.getElementById('scanFrame').style.setProperty('--guide-h', g.value + '%'); nativeConfig(); });
   g.addEventListener('change', function(){ saveCamSettings({guide: +g.value}); });
   document.querySelectorAll('#camSizeSeg button').forEach(function(b){ b.addEventListener('click', function(){ camSetSize(b.dataset.v); }); });
   document.querySelectorAll('#camLenses button').forEach(function(b){ b.addEventListener('click', function(){ camSwitchLens(b.dataset.id); }); });
@@ -5701,6 +5979,7 @@ function camOnStop(){
   if(document.body.classList.contains('scan-full') && !CAM.tabSwitch){ ignoreNextPop = true; navBack(); } // its history entry goes too (switchTab handles it itself)
   CAM.tabSwitch = false;
   document.body.classList.remove('scan-full');
+  renderScanTop(); document.getElementById('scanStats').hidden = true; SCAN.fps = 0; SCAN.doneAt = 0;
   const frame = document.getElementById('scanFrame'); if(frame) frame.classList.remove('size-full');
   ['scanVideo', 'scanNative'].forEach(function(id){ const v = document.getElementById(id); if(v){ v.style.transform = ''; v.style.objectFit = ''; } });
   renderCamPanel();
@@ -5734,7 +6013,8 @@ function loadScanQueue(){
 function addToScanQueue(card, opts){
   const sc = scanSettings();
   const detect = !!(opts && opts.detect) && sc.lang === 'AUTO';
-  const defaultLang = detect ? (sc.langFallback || 'EN') : sc.lang && sc.lang !== 'AUTO' ? sc.lang : (card.lang ? card.lang.toUpperCase() : 'EN');
+  const unsure = !!(opts && opts.unsure);
+  const defaultLang = opts && opts.lang ? opts.lang : detect || unsure ? (sc.langFallback || 'EN') : sc.lang && sc.lang !== 'AUTO' ? sc.lang : (card.lang ? card.lang.toUpperCase() : 'EN');
   const fins = card.finishes || [];
   const foil = !!sc.foil && (!fins.length || fins.indexOf('foil') >= 0 || fins.indexOf('etched') >= 0);
   const cond = sc.cond || 'NM';
@@ -5742,10 +6022,10 @@ function addToScanQueue(card, opts){
   // lang, i.e. not yet hand-edited) just bumps the quantity instead of adding
   // a second identical row.
   const dup = detect ? null : state.scanQueue.find(function(x){
-    return x.card.id === card.id && x.foil === foil && x.condition === cond && x.lang === defaultLang && !x.binderId && x.langState !== 'pending';
+    return x.card.id === card.id && x.foil === foil && x.condition === cond && x.lang === defaultLang && !x.binderId && x.langState !== 'pending' && (x.langState === 'unsure') === unsure;
   });
   if(dup){ dup.quantity++; saveScanQueue(); renderScanQueue(); return dup; }
-  const item = {qid: uuid(), card: card, quantity: 1, foil: foil, condition: cond, lang: defaultLang, binderId: null, addedAt: Date.now(), langState: detect ? 'pending' : null};
+  const item = {qid: uuid(), card: card, quantity: 1, foil: foil, condition: cond, lang: defaultLang, binderId: null, addedAt: Date.now(), langState: detect ? 'pending' : unsure ? 'unsure' : opts && opts.lang ? 'auto' : null, ed: opts && opts.ed || null};
   state.scanQueue.push(item);
   saveScanQueue();
   renderScanQueue();
@@ -5773,7 +6053,7 @@ function scanQueueItemHTML(item){
       '<div class="card-info">'+
         '<div class="card-name with-cost"><span class="nm">'+esc(c.name)+'</span>'+manaCostHTML(cardManaCost(c))+'</div>'+
         '<div class="card-meta">'+
-          '<span class="badge">'+setIconSpanHTML(c.set, c.rarity)+esc((c.set||'').toUpperCase())+' #'+esc(c.collector_number)+'</span>'+
+          '<span class="badge'+(item.ed === 'unsure' ? ' badge-warn" title="Hay varias ediciones con esta imagen y no se ha podido leer cuál es: tócala para elegirla' : item.ed === 'read' ? '" title="Edición leída de la carta' : '')+'">'+setIconSpanHTML(c.set, c.rarity)+(item.ed === 'unsure' ? '¿' : '')+esc((c.set||'').toUpperCase())+' #'+esc(c.collector_number)+(item.ed === 'unsure' ? '?' : item.ed === 'read' ? ' '+icon('sparkle', 9) : '')+'</span>'+
           (item.foil ? '<span class="badge badge-foil">Foil</span>' : '')+
           '<span class="badge">'+esc(item.condition)+'</span>'+
           scanLangBadgeHTML(item)+
@@ -5791,6 +6071,7 @@ function renderScanQueue(){
   const addAllBtn = document.getElementById('scanQueueAddAllBtn');
   const clearBtn = document.getElementById('scanQueueClearBtn');
   const n = state.scanQueue.length;
+  renderScanTop();
   countEl.textContent = n;
   addAllBtn.hidden = n === 0;
   clearBtn.hidden = n === 0;
@@ -9741,7 +10022,7 @@ function applyTopLayer(){
   const modalRoot = document.getElementById('modalRoot');
   const detailPanel = document.getElementById('detailPanel');
   if(!lightboxRoot.hidden && viewer){ if(viewer.insp){ exitInspect(); return; } dismissLightbox(); return; }
-  if(document.body.classList.contains('scan-full')){ camSetSize(CAM.prevSize && CAM.prevSize !== 'full' ? CAM.prevSize : 'normal', true); return; }
+  if(document.body.classList.contains('scan-full') && (modalRoot.hidden || !modalHasEntry)){ camSetSize(CAM.prevSize && CAM.prevSize !== 'full' ? CAM.prevSize : 'normal', true); return; }
   if(lc){ // life counter: an open sheet first, then the counter (the game is kept to carry on later)
     if(lc.sheet){ lcDismissSheet(); if(lc.afterSheet){ const f = lc.afterSheet; lc.afterSheet = null; setTimeout(f, 0); } return; }
     dismissLifeCounter(); return;
