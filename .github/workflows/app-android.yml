@@ -1,0 +1,605 @@
+# Terreta TCG · app para Android
+# Crea la app Android de Terreta TCG: abre la web (https://magicterreta.github.io/vault-mtg/, así que se
+# actualiza sola con cada index.html que subas) y le da la cámara del propio móvil, con el zoom que llega al
+# gran angular (0,5×). También guarda las descargas en «Descargas», usa «Compartir» de Android y el botón
+# atrás del móvil.
+# Se ejecuta al subir este archivo y a mano (Actions → App Android → Run workflow).
+# Necesita el secreto ANDROID_KEYSTORE (la clave con la que se firma la app: sin ella, cada versión
+# obligaría a desinstalar la anterior y se perderían los datos de la app).
+# El APK queda en Releases → «Terreta TCG para Android».
+name: App Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/app-android.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Clave de firma
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::error title=Falta la clave de firma::Añade el secreto ANDROID_KEYSTORE (Settings → Secrets and variables → Actions → New repository secret) con el texto del archivo terreta-clave.txt y vuelve a lanzar la tarea."
+            exit 1
+          fi
+          printf '%s' "$KS" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/terreta.p12"
+          echo "KS_FILE=$RUNNER_TEMP/terreta.p12" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar el Android SDK
+        run: |
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSL -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/clt.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          (yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null) || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Crear el proyecto
+        run: |
+          mkdir -p app/app/src/main/java/es/terreta/tcg app/app/src/main/res/xml app/app/src/main/res/mipmap-anydpi app/app/src/main/res/drawable-nodpi
+          cp icons/icon-maskable-512.png app/app/src/main/res/drawable-nodpi/ic_maskable.png
+          cd app
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'TerretaTCG'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          def run = Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+          android {
+              namespace 'es.terreta.tcg'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'es.terreta.tcg'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode run
+                  versionName "1.0.${run}"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv('KS_FILE'))
+                      storeType 'pkcs12'
+                      storePassword 'terreta-tcg-app'
+                      keyAlias 'terreta'
+                      keyPassword 'terreta-tcg-app'
+                  }
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.release
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+                  encoding 'UTF-8'
+              }
+              lint {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+          }
+          dependencies {
+              def cx = '1.3.4'
+              implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22') // una sola versión de Kotlin (si no, clases repetidas)
+              implementation "androidx.camera:camera-core:$cx"
+              implementation "androidx.camera:camera-camera2:$cx"
+              implementation "androidx.camera:camera-lifecycle:$cx"
+              implementation 'androidx.activity:activity:1.9.2'
+              implementation 'androidx.core:core:1.13.1'
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <application
+                  android:label="Terreta TCG"
+                  android:icon="@mipmap/ic_launcher"
+                  android:allowBackup="true"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait"
+                      android:windowSoftInputMode="adjustResize"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="es.terreta.tcg.files"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/res/xml/share_paths.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="share" path="share/" />
+          </paths>
+          EOF
+          cat > app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@android:color/white" />
+              <foreground>
+                  <inset android:drawable="@drawable/ic_maskable" android:inset="18dp" />
+              </foreground>
+          </adaptive-icon>
+          EOF
+          cat > app/src/main/java/es/terreta/tcg/MainActivity.java <<'EOF'
+          package es.terreta.tcg;
+
+          import android.Manifest;
+          import android.annotation.SuppressLint;
+          import android.content.ClipData;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.graphics.Bitmap;
+          import android.graphics.Matrix;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.os.SystemClock;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.util.Size;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
+          import android.webkit.ServiceWorkerClient;
+          import android.webkit.ServiceWorkerController;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+
+          import androidx.activity.ComponentActivity;
+          import androidx.activity.OnBackPressedCallback;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
+          import androidx.camera.core.Camera;
+          import androidx.camera.core.CameraSelector;
+          import androidx.camera.core.FocusMeteringAction;
+          import androidx.camera.core.ImageAnalysis;
+          import androidx.camera.core.ImageProxy;
+          import androidx.camera.core.MeteringPoint;
+          import androidx.camera.core.SurfaceOrientedMeteringPointFactory;
+          import androidx.camera.core.ZoomState;
+          import androidx.camera.core.resolutionselector.AspectRatioStrategy;
+          import androidx.camera.core.resolutionselector.ResolutionSelector;
+          import androidx.camera.core.resolutionselector.ResolutionStrategy;
+          import androidx.camera.lifecycle.ProcessCameraProvider;
+          import androidx.core.content.ContextCompat;
+          import androidx.core.content.FileProvider;
+          import androidx.lifecycle.LiveData;
+          import androidx.lifecycle.Observer;
+
+          import com.google.common.util.concurrent.ListenableFuture;
+
+          import org.json.JSONObject;
+
+          import java.io.ByteArrayInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+          import java.util.HashMap;
+          import java.util.Locale;
+          import java.util.Map;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+          import java.util.concurrent.TimeUnit;
+          import java.util.concurrent.atomic.AtomicReference;
+
+          /**
+           * Terreta TCG para Android: la web dentro de la app, con la cámara del propio móvil.
+           * La página pide la cámara con TerretaNative.camStart(); la app la abre (con todo su zoom, también el
+           * gran angular) y deja la última imagen en https://camara.terreta.invalid/frame.jpg, que la página lee.
+           */
+          public class MainActivity extends ComponentActivity {
+              static final String HOME = "https://magicterreta.github.io/vault-mtg/";
+              static final String SITE_HOST = "magicterreta.github.io";
+              static final String CAM_HOST = "camara.terreta.invalid";
+
+              private WebView web;
+              private ValueCallback<Uri[]> fileCallback;
+              private PermissionRequest webPermission;
+              private boolean camWanted = false;
+              private ProcessCameraProvider provider;
+              private Camera camera;
+              private ExecutorService camExec;
+              private final AtomicReference<byte[]> frame = new AtomicReference<>();
+              private volatile int rotation = 90;
+              private volatile long lastFrame = 0;
+
+              private final ActivityResultLauncher<Intent> pickFiles = registerForActivityResult(
+                      new ActivityResultContracts.StartActivityForResult(), res -> {
+                          Uri[] uris = null;
+                          Intent d = res.getData();
+                          if (res.getResultCode() == RESULT_OK && d != null) {
+                              if (d.getClipData() != null) {
+                                  int n = d.getClipData().getItemCount();
+                                  uris = new Uri[n];
+                                  for (int i = 0; i < n; i++) uris[i] = d.getClipData().getItemAt(i).getUri();
+                              } else if (d.getData() != null) {
+                                  uris = new Uri[]{d.getData()};
+                              }
+                          }
+                          if (fileCallback != null) { fileCallback.onReceiveValue(uris); fileCallback = null; }
+                      });
+
+              private final ActivityResultLauncher<String> askCamera = registerForActivityResult(
+                      new ActivityResultContracts.RequestPermission(), ok -> {
+                          if (webPermission != null) {
+                              if (ok) webPermission.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else webPermission.deny();
+                              webPermission = null;
+                          }
+                          if (camWanted) {
+                              if (ok) bindCamera();
+                              else { camWanted = false; camState("{\"ok\":false,\"error\":\"sin permiso para usar la cámara\"}"); }
+                          }
+                      });
+
+              @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().setStatusBarColor(0xFF5A3FAE);
+                  WebView.setWebContentsDebuggingEnabled(true);
+                  web = new WebView(this);
+                  web.setBackgroundColor(0xFFF6F2EA);
+                  setContentView(web);
+
+                  WebSettings ws = web.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setDatabaseEnabled(true);
+                  ws.setMediaPlaybackRequiresUserGesture(false);
+                  ws.setAllowFileAccess(false);
+                  ws.setTextZoom(100);
+                  ws.setUserAgentString(ws.getUserAgentString() + " TerretaApp/" + appVersion());
+                  web.addJavascriptInterface(new Bridge(), "TerretaNative");
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return intercept(r.getUrl()); }
+                      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return openOutside(r.getUrl()); }
+                  });
+                  ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+                      @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) { return intercept(r.getUrl()); }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { return chooseFiles(cb, p); }
+                      @Override public void onPermissionRequest(PermissionRequest r) { webCamera(r); }
+                  });
+                  getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                      @Override public void handleOnBackPressed() { if (web.canGoBack()) web.goBack(); else finish(); }
+                  });
+
+                  if (state != null) web.restoreState(state);
+                  if (web.copyBackForwardList().getSize() == 0) web.loadUrl(HOME);
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle out) {
+                  super.onSaveInstanceState(out);
+                  web.saveState(out);
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (camExec != null) camExec.shutdown();
+                  if (web != null) web.destroy();
+                  super.onDestroy();
+              }
+
+              private String appVersion() {
+                  try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+              }
+
+              private void toast(final String msg) {
+                  runOnUiThread(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+              }
+
+              /** Los enlaces de fuera (Scryfall, Cardmarket, correo…) se abren en su app o en el navegador. */
+              private boolean openOutside(Uri u) {
+                  String s = u.getScheme();
+                  if (("https".equals(s) || "http".equals(s)) && SITE_HOST.equals(u.getHost())) return false;
+                  try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { toast("No se puede abrir este enlace"); }
+                  return true;
+              }
+
+              /** La última imagen de la cámara para la página. */
+              private WebResourceResponse intercept(Uri u) {
+                  if (u == null || !CAM_HOST.equals(u.getHost())) return null;
+                  Map<String, String> h = new HashMap<>();
+                  h.put("Access-Control-Allow-Origin", "*");
+                  h.put("Cache-Control", "no-store");
+                  byte[] f = frame.get();
+                  if (f == null) return new WebResourceResponse("image/jpeg", null, 204, "No Content", h, new ByteArrayInputStream(new byte[0]));
+                  return new WebResourceResponse("image/jpeg", null, 200, "OK", h, new ByteArrayInputStream(f));
+              }
+
+              /** «Subir fotos», «Restaurar copia», importar CSV… */
+              private boolean chooseFiles(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams p) {
+                  if (fileCallback != null) fileCallback.onReceiveValue(null);
+                  fileCallback = cb;
+                  boolean images = true;
+                  String[] types = p.getAcceptTypes();
+                  if (types == null || types.length == 0) images = false;
+                  else for (String t : types) if (t == null || !t.startsWith("image/")) { images = false; break; }
+                  Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                  i.setType(images ? "image/*" : "*/*");
+                  if (p.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                  try { pickFiles.launch(i); } catch (Exception e) { fileCallback = null; cb.onReceiveValue(null); return false; }
+                  return true;
+              }
+
+              /** Si la página usa la cámara del navegador (no debería hacer falta), también se le da permiso. */
+              private void webCamera(PermissionRequest r) {
+                  boolean video = false;
+                  for (String res : r.getResources()) if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) video = true;
+                  if (!video) { r.deny(); return; }
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                  else { webPermission = r; askCamera.launch(Manifest.permission.CAMERA); }
+              }
+
+              // ---------- cámara ----------
+              private void camState(final String json) {
+                  runOnUiThread(() -> web.evaluateJavascript("window.__terretaCam&&window.__terretaCam.onState(" + json + ")", null));
+              }
+
+              private void startCam() {
+                  camWanted = true;
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                      askCamera.launch(Manifest.permission.CAMERA);
+                      return;
+                  }
+                  bindCamera();
+              }
+
+              private void bindCamera() {
+                  final ListenableFuture<ProcessCameraProvider> fut = ProcessCameraProvider.getInstance(this);
+                  fut.addListener(() -> {
+                      try {
+                          provider = fut.get();
+                          if (!camWanted) return;
+                          if (camExec == null) camExec = Executors.newSingleThreadExecutor();
+                          ResolutionSelector rs = new ResolutionSelector.Builder()
+                                  .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                                  .setResolutionStrategy(new ResolutionStrategy(new Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                                  .build();
+                          ImageAnalysis analysis = new ImageAnalysis.Builder()
+                                  .setResolutionSelector(rs)
+                                  .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                  .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                                  .build();
+                          analysis.setAnalyzer(camExec, this::onFrame);
+                          provider.unbindAll();
+                          camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis);
+                          final Camera cam = camera;
+                          final LiveData<ZoomState> ld = cam.getCameraInfo().getZoomState();
+                          ld.observe(this, new Observer<ZoomState>() {
+                              @Override public void onChanged(ZoomState zs) {
+                                  ld.removeObserver(this);
+                                  camState(String.format(Locale.US, "{\"ok\":true,\"minZoom\":%.3f,\"maxZoom\":%.3f,\"zoom\":%.3f,\"torch\":%s}",
+                                          zs.getMinZoomRatio(), zs.getMaxZoomRatio(), zs.getZoomRatio(), cam.getCameraInfo().hasFlashUnit() ? "true" : "false"));
+                              }
+                          });
+                      } catch (Exception e) {
+                          camState("{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
+                      }
+                  }, ContextCompat.getMainExecutor(this));
+              }
+
+              /** Cada imagen de la cámara (unas 25 por segundo como mucho): derecha y en JPEG. */
+              private void onFrame(ImageProxy img) {
+                  try {
+                      long now = SystemClock.uptimeMillis();
+                      if (now - lastFrame < 40) return;
+                      lastFrame = now;
+                      int rot = img.getImageInfo().getRotationDegrees();
+                      rotation = rot;
+                      Bitmap b = img.toBitmap();
+                      if (rot != 0) {
+                          Matrix m = new Matrix();
+                          m.postRotate(rot);
+                          Bitmap r = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+                          if (r != b) b.recycle();
+                          b = r;
+                      }
+                      ByteArrayOutputStream out = new ByteArrayOutputStream(256 * 1024);
+                      b.compress(Bitmap.CompressFormat.JPEG, 80, out);
+                      b.recycle();
+                      frame.set(out.toByteArray());
+                  } catch (Exception e) {
+                      // una imagen perdida: la siguiente llega enseguida
+                  } finally {
+                      img.close();
+                  }
+              }
+
+              private void stopCam() {
+                  camWanted = false;
+                  if (provider != null) provider.unbindAll();
+                  camera = null;
+                  frame.set(null);
+              }
+
+              /** Enfocar en un punto de la imagen (0–1, tal como se ve, derecha). */
+              private void focus(float x, float y) {
+                  if (camera == null) return;
+                  float sx, sy;
+                  switch (rotation) {
+                      case 90: sx = y; sy = 1f - x; break;
+                      case 180: sx = 1f - x; sy = 1f - y; break;
+                      case 270: sx = 1f - y; sy = x; break;
+                      default: sx = x; sy = y;
+                  }
+                  MeteringPoint p = new SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(sx, sy);
+                  camera.getCameraControl().startFocusAndMetering(
+                          new FocusMeteringAction.Builder(p, FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE).setAutoCancelDuration(3, TimeUnit.SECONDS).build());
+              }
+
+              // ---------- archivos ----------
+              private static String safeName(String name) {
+                  String s = name == null || name.isEmpty() ? "archivo" : name;
+                  return s.replaceAll("[\\\\/:*?\"<>|]", "_");
+              }
+
+              private static String plainMime(String mime) {
+                  return mime == null || mime.isEmpty() ? "application/octet-stream" : mime.split(";")[0].trim();
+              }
+
+              private void saveDownload(String name, String mime, String b64) {
+                  try {
+                      byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                      String file = safeName(name);
+                      if (Build.VERSION.SDK_INT >= 29) {
+                          ContentValues cv = new ContentValues();
+                          cv.put(MediaStore.MediaColumns.DISPLAY_NAME, file);
+                          cv.put(MediaStore.MediaColumns.MIME_TYPE, plainMime(mime));
+                          cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                          Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                          if (uri == null) throw new Exception("no se pudo crear el archivo");
+                          try (OutputStream os = getContentResolver().openOutputStream(uri)) { os.write(data); }
+                      } else {
+                          File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                          try (OutputStream os = new FileOutputStream(new File(dir, file))) { os.write(data); }
+                      }
+                      toast("Guardado en Descargas: " + file);
+                  } catch (Exception e) {
+                      toast("No se pudo guardar el archivo: " + e.getMessage());
+                  }
+              }
+
+              private void sendFile(String name, String mime, String b64, String text) {
+                  try {
+                      File dir = new File(getCacheDir(), "share");
+                      if (!dir.exists()) dir.mkdirs();
+                      File f = new File(dir, safeName(name));
+                      try (OutputStream os = new FileOutputStream(f)) { os.write(Base64.decode(b64, Base64.DEFAULT)); }
+                      Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", f);
+                      final Intent i = new Intent(Intent.ACTION_SEND);
+                      i.setType(plainMime(mime));
+                      i.putExtra(Intent.EXTRA_STREAM, uri);
+                      i.setClipData(ClipData.newRawUri("", uri));
+                      if (text != null && !text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+                      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      runOnUiThread(() -> startActivity(Intent.createChooser(i, "Enviar")));
+                  } catch (Exception e) {
+                      toast("No se pudo compartir: " + e.getMessage());
+                  }
+              }
+
+              private void sendText(String title, String text) {
+                  final Intent i = new Intent(Intent.ACTION_SEND);
+                  i.setType("text/plain");
+                  if (title != null && !title.isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, title);
+                  i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                  runOnUiThread(() -> startActivity(Intent.createChooser(i, "Enviar")));
+              }
+
+              /** Lo que la página puede pedir a la app (window.TerretaNative). */
+              public class Bridge {
+                  @JavascriptInterface public String version() { return appVersion(); }
+                  @JavascriptInterface public void exitApp() { runOnUiThread(MainActivity.this::finish); }
+                  @JavascriptInterface public void camStart() { runOnUiThread(MainActivity.this::startCam); }
+                  @JavascriptInterface public void camStop() { runOnUiThread(MainActivity.this::stopCam); }
+                  @JavascriptInterface public void camZoom(final float z) { runOnUiThread(() -> { if (camera != null) camera.getCameraControl().setZoomRatio(z); }); }
+                  @JavascriptInterface public void camTorch(final boolean on) { runOnUiThread(() -> { if (camera != null && camera.getCameraInfo().hasFlashUnit()) camera.getCameraControl().enableTorch(on); }); }
+                  @JavascriptInterface public void camFocus(final float x, final float y) { runOnUiThread(() -> focus(x, y)); }
+                  @JavascriptInterface public void saveFile(String name, String mime, String b64) { saveDownload(name, mime, b64); }
+                  @JavascriptInterface public void shareFile(String name, String mime, String b64, String text) { sendFile(name, mime, b64, text); }
+                  @JavascriptInterface public void shareText(String title, String text) { sendText(title, text); }
+              }
+          }
+          EOF
+
+      - name: Compilar el APK
+        working-directory: app
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          set +e
+          gradle assembleRelease --no-daemon --console=plain > ../build.log 2>&1
+          rc=$?
+          set -e
+          tail -n 60 ../build.log
+          if [ $rc -ne 0 ]; then
+            { grep -E ": error:" -A2 ../build.log | grep -v "^--$" | head -30; sed -n '/What went wrong/,/\* Try:/p' ../build.log | grep -v "Try:" | head -30; } > ../err.txt || true
+            [ -s ../err.txt ] || tail -n 40 ../build.log > ../err.txt
+            { echo '### ❌ Error al compilar'; echo '```'; cat ../err.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            msg=$(head -n 25 ../err.txt | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Error al compilar::$msg"
+            exit 1
+          fi
+          cp app/build/outputs/apk/release/app-release.apk ../terreta-tcg.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terreta-tcg
+          path: terreta-tcg.apk
+
+      - name: Publicarlo en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete app-android --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create app-android terreta-tcg.apk --repo "$GITHUB_REPOSITORY" --latest \
+            --title "Terreta TCG para Android (1.0.${GITHUB_RUN_NUMBER})" \
+            --notes "Descarga terreta-tcg.apk desde el móvil e instálalo. Las versiones nuevas se instalan encima sin perder los datos."
