@@ -60,7 +60,7 @@ jobs:
 
       - name: Crear el proyecto
         run: |
-          mkdir -p app/app/src/main/java/es/terreta/tcg app/app/src/main/res/xml app/app/src/main/res/mipmap-anydpi app/app/src/main/res/drawable-nodpi
+          mkdir -p app/app/src/main/res/values app/app/src/main/res/values-night app/app/src/main/res/values-v31 app/app/src/main/res/values-night-v31 app/app/src/main/res/drawable app/app/src/main/java/es/terreta/tcg app/app/src/main/res/xml app/app/src/main/res/mipmap-anydpi app/app/src/main/res/drawable-nodpi
           cp icons/icon-maskable-512.png app/app/src/main/res/drawable-nodpi/ic_maskable.png
           cd app
           cat > settings.gradle <<'EOF'
@@ -93,7 +93,7 @@ jobs:
                   minSdk 26
                   targetSdk 34
                   versionCode run
-                  versionName "1.1.${run}"
+                  versionName "1.2.${run}"
                   ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } // el lector de texto, solo para móviles
               }
               signingConfigs {
@@ -139,14 +139,16 @@ jobs:
               <uses-feature android:name="android.hardware.camera" android:required="false" />
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.VIBRATE" />
               <application
                   android:label="Terreta TCG"
                   android:icon="@mipmap/ic_launcher"
                   android:allowBackup="true"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  android:theme="@style/App">
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
+                      android:launchMode="singleTask"
                       android:screenOrientation="portrait"
                       android:windowSoftInputMode="adjustResize"
                       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale">
@@ -154,6 +156,7 @@ jobs:
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
+                      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
                   </activity>
                   <provider
                       android:name="androidx.core.content.FileProvider"
@@ -170,6 +173,76 @@ jobs:
           <paths>
               <cache-path name="share" path="share/" />
           </paths>
+          EOF
+          cat > app/src/main/res/values/colores.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="fondo">#F6F2EA</color>
+          </resources>
+          EOF
+          cat > app/src/main/res/values-night/colores.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="fondo">#17141F</color>
+          </resources>
+          EOF
+          cat > app/src/main/res/values/textos.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="escanear">Escanear</string>
+              <string name="escanear_largo">Escanear cartas</string>
+          </resources>
+          EOF
+          cat > app/src/main/res/values/estilos.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">@color/fondo</item>
+              </style>
+          </resources>
+          EOF
+          cat > app/src/main/res/values-night/estilos.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="App" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/fondo</item>
+              </style>
+          </resources>
+          EOF
+          cat > app/src/main/res/values-v31/estilos.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">@color/fondo</item>
+                  <item name="android:windowSplashScreenBackground">@color/fondo</item>
+              </style>
+          </resources>
+          EOF
+          cat > app/src/main/res/values-night-v31/estilos.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="App" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/fondo</item>
+                  <item name="android:windowSplashScreenBackground">@color/fondo</item>
+              </style>
+          </resources>
+          EOF
+          cat > app/src/main/res/drawable/ic_escanear.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+              <path android:fillColor="#ECE7FB" android:pathData="M24,0a24,24 0 1,0 0.01,0z" />
+              <path android:fillColor="#5A3FAE" android:pathData="M19,14l-2,3h-3a3,3 0 0,0 -3,3v11a3,3 0 0,0 3,3h20a3,3 0 0,0 3,-3v-11a3,3 0 0,0 -3,-3h-3l-2,-3zM24,20a5.5,5.5 0 1,1 -0.01,0z" android:fillType="evenOdd" />
+          </vector>
+          EOF
+          cat > app/src/main/res/xml/shortcuts.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+              <shortcut android:shortcutId="escanear" android:enabled="true" android:icon="@drawable/ic_escanear"
+                  android:shortcutShortLabel="@string/escanear" android:shortcutLongLabel="@string/escanear_largo">
+                  <intent android:action="android.intent.action.VIEW" android:targetPackage="es.terreta.tcg"
+                      android:targetClass="es.terreta.tcg.MainActivity" android:data="terreta://escanear" />
+              </shortcut>
+          </shortcuts>
           EOF
           cat > app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
@@ -866,14 +939,19 @@ jobs:
 
           import android.Manifest;
           import android.annotation.SuppressLint;
+          import android.app.UiModeManager;
           import android.content.ClipData;
           import android.content.ContentValues;
+          import android.content.ContentUris;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
           import android.graphics.Bitmap;
           import android.graphics.Color;
           import android.graphics.Matrix;
           import android.graphics.Rect;
+          import android.graphics.drawable.ColorDrawable;
+          import android.database.Cursor;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
@@ -883,9 +961,11 @@ jobs:
           import android.util.Base64;
           import android.util.Size;
           import android.view.View;
+          import android.view.ViewGroup;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
+          import android.webkit.RenderProcessGoneDetail;
           import android.webkit.ServiceWorkerClient;
           import android.webkit.ServiceWorkerController;
           import android.webkit.ValueCallback;
@@ -940,6 +1020,7 @@ jobs:
           import java.io.OutputStream;
           import java.nio.ByteBuffer;
           import java.nio.ByteOrder;
+          import java.nio.charset.StandardCharsets;
           import java.util.HashMap;
           import java.util.Locale;
           import java.util.Map;
@@ -972,6 +1053,10 @@ jobs:
               private volatile boolean sizeSent = false;
               private volatile boolean under = false;    // la cámara se ve detrás de la página
               private float zoom = -1; private boolean torch = false;
+              private int paper = 0xFFF6F2EA;            // el fondo de la página, para que no se vea blanco al abrir
+              private boolean keepOn = false;            // pantalla encendida (contador de vidas)
+              private volatile String target = "";       // a dónde ir al abrir desde un acceso directo
+              private static long lastGone = 0;
               private ValueCallback<Uri[]> fileCallback;
               private PermissionRequest webPermission;
               private boolean camWanted = false;
@@ -1014,10 +1099,13 @@ jobs:
               @Override
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
-                  getWindow().setStatusBarColor(0xFF5A3FAE);
-                  WebView.setWebContentsDebuggingEnabled(true);
+                  SharedPreferences pr = getPreferences(MODE_PRIVATE);
+                  paper = pr.getInt("paper", paper);
+                  if (pr.contains("bar")) bars(pr.getInt("bar", 0), pr.getBoolean("dark", false)); else getWindow().setStatusBarColor(0xFF5A3FAE);
+                  if (pr.contains("paper")) getWindow().setBackgroundDrawable(new ColorDrawable(paper));
+                  if (state == null) go(getIntent());
                   web = new WebView(this);
-                  web.setBackgroundColor(0xFFF6F2EA);
+                  web.setBackgroundColor(paper);
                   preview = new PreviewView(this);
                   preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
                   preview.setScaleType(PreviewView.ScaleType.FILL_CENTER);
@@ -1041,7 +1129,20 @@ jobs:
                   web.setWebViewClient(new WebViewClient() {
                       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return intercept(r.getUrl()); }
                       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return openOutside(r.getUrl()); }
-                      @Override public void onPageStarted(WebView v, String url, Bitmap icon) { if (camWanted) stopCam(); } // la página se recarga: la cámara no se queda encendida
+                      @Override public void onPageStarted(WebView v, String url, Bitmap icon) { if (camWanted) stopCam(); keepOn = false; keepAwake(); } // la página se recarga: la cámara no se queda encendida
+                      /** Android le ha quitado la memoria a la página (o ha fallado): se abre otra vez en vez de cerrarse la app. */
+                      @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                          web = null;
+                          stopCam();
+                          ViewGroup g = (ViewGroup) v.getParent();
+                          if (g != null) g.removeView(v);
+                          v.destroy();
+                          long now = SystemClock.elapsedRealtime();
+                          boolean again = now - lastGone < 10000; // dos veces seguidas: mejor no insistir
+                          lastGone = now;
+                          if (again) finish(); else recreate();
+                          return true;
+                      }
                   });
                   ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
                       @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) { return intercept(r.getUrl()); }
@@ -1051,7 +1152,7 @@ jobs:
                       @Override public void onPermissionRequest(PermissionRequest r) { webCamera(r); }
                   });
                   getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-                      @Override public void handleOnBackPressed() { if (web.canGoBack()) web.goBack(); else finish(); }
+                      @Override public void handleOnBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else finish(); }
                   });
 
                   if (state != null) web.restoreState(state);
@@ -1061,7 +1162,7 @@ jobs:
               @Override
               protected void onSaveInstanceState(Bundle out) {
                   super.onSaveInstanceState(out);
-                  web.saveState(out);
+                  if (web != null) web.saveState(out);
               }
 
               @Override
@@ -1072,6 +1173,52 @@ jobs:
                   if (reader != null) reader.close();
                   if (web != null) web.destroy();
                   super.onDestroy();
+              }
+
+              /** La app ya estaba abierta y se ha tocado un acceso directo. */
+              @Override
+              public void onNewIntent(Intent i) {
+                  super.onNewIntent(i);
+                  go(i);
+                  if (!target.isEmpty() && web != null) web.evaluateJavascript("window.__terretaGo&&window.__terretaGo()", null);
+              }
+
+              private void go(Intent i) {
+                  Uri u = i == null ? null : i.getData();
+                  if (u != null && "terreta".equals(u.getScheme()) && "escanear".equals(u.getHost())) target = "scan";
+              }
+
+              /** Las barras de arriba y de abajo. dark: fondo oscuro, iconos claros. */
+              @SuppressWarnings("deprecation")
+              private void bars(int color, boolean dark) {
+                  getWindow().setStatusBarColor(color);
+                  getWindow().setNavigationBarColor(color);
+                  View d = getWindow().getDecorView();
+                  int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                  d.setSystemUiVisibility(dark ? d.getSystemUiVisibility() & ~light : d.getSystemUiVisibility() | light);
+              }
+
+              /** Los colores de la página, también para la próxima vez que se abra. camera: solo mientras se ve la cámara. */
+              private void colors(String mode, String bar, String page, boolean dark, boolean camera) {
+                  try {
+                      bars(Color.parseColor(bar), dark);
+                      if (camera) return;
+                      paper = Color.parseColor(page);
+                      if (!under && web != null) web.setBackgroundColor(paper);
+                      SharedPreferences pr = getPreferences(MODE_PRIVATE);
+                      if (Build.VERSION.SDK_INT >= 31 && !mode.equals(pr.getString("tema", "auto"))) { // la pantalla de apertura de Android sigue el tema elegido
+                          UiModeManager ui = getSystemService(UiModeManager.class);
+                          ui.setApplicationNightMode("dark".equals(mode) ? UiModeManager.MODE_NIGHT_YES : "light".equals(mode) ? UiModeManager.MODE_NIGHT_NO : UiModeManager.MODE_NIGHT_AUTO);
+                      }
+                      pr.edit().putString("tema", mode).putInt("bar", Color.parseColor(bar)).putInt("paper", paper).putBoolean("dark", dark).apply();
+                  } catch (RuntimeException e) {
+                      // un color que no se entiende: se queda como estaba
+                  }
+              }
+
+              private void keepAwake() {
+                  if (camWanted || keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
               }
 
               private String appVersion() {
@@ -1128,12 +1275,12 @@ jobs:
 
               // ---------- cámara ----------
               private void camState(final String json) {
-                  runOnUiThread(() -> web.evaluateJavascript("window.__terretaCam&&window.__terretaCam.onState(" + json + ")", null));
+                  runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.__terretaCam&&window.__terretaCam.onState(" + json + ")", null); });
               }
 
               /** Una llamada a la página: window.__terretaCam.fn(json). */
               private void tell(final String fn, final String json) {
-                  runOnUiThread(() -> web.evaluateJavascript("window.__terretaCam&&window.__terretaCam." + fn + "&&window.__terretaCam." + fn + "(" + json + ")", null));
+                  runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.__terretaCam&&window.__terretaCam." + fn + "&&window.__terretaCam." + fn + "(" + json + ")", null); });
               }
 
               private void startCam(boolean scan, boolean behind) {
@@ -1142,7 +1289,7 @@ jobs:
                   zoom = -1; torch = false; sizeSent = false;
                   if (scan) startEngine();
                   showBehind(scan && behind);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  keepAwake();
                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                       askCamera.launch(Manifest.permission.CAMERA);
                       return;
@@ -1276,6 +1423,7 @@ jobs:
                       reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
                       reader.process(InputImage.fromBitmap(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888), 0)); // que esté listo para la primera carta
                   }
+                  new File(getFilesDir(), "huellas.bin").delete(); // donde se guardaban antes (contaba para la copia de Google)
                   if (engine != null) return;
                   engine = new ScanEngine(new ScanEngine.Out() {
                       @Override public void result(String json) { tell("onScan", json); }
@@ -1326,7 +1474,7 @@ jobs:
               private void showBehind(boolean on) {
                   under = on;
                   preview.setVisibility(on ? View.VISIBLE : View.GONE);
-                  web.setBackgroundColor(on ? Color.TRANSPARENT : 0xFFF6F2EA);
+                  if (web != null) web.setBackgroundColor(on ? Color.TRANSPARENT : paper);
                   if (on) frame.set(null);
               }
 
@@ -1334,7 +1482,7 @@ jobs:
               private volatile int[] dbWords; private volatile String dbId = "";
               private ByteArrayOutputStream dbParts;
 
-              private File dbFile() { return new File(getFilesDir(), "huellas.bin"); }
+              private File dbFile() { return new File(getNoBackupFilesDir(), "huellas.bin"); }
 
               private synchronized boolean hasDb(String id) {
                   if (id.equals(dbId) && dbWords != null) return true;
@@ -1425,7 +1573,7 @@ jobs:
 
               private void stopCam() {
                   camWanted = false;
-                  getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  keepAwake();
                   if (engine != null) { engine.close(); engine = null; }
                   showBehind(false);
                   if (provider != null) provider.unbindAll();
@@ -1485,6 +1633,45 @@ jobs:
                   }
               }
 
+              /** La copia automática: Descargas/Terreta TCG, una por día, las 7 últimas. Devuelve "ok" o qué ha fallado. */
+              private synchronized String copy(String name, String json) {
+                  byte[] data = json.getBytes(StandardCharsets.UTF_8);
+                  String file = safeName(name);
+                  try {
+                      if (Build.VERSION.SDK_INT < 29) {
+                          File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Terreta TCG");
+                          if (!dir.exists()) dir.mkdirs();
+                          try (OutputStream os = new FileOutputStream(new File(dir, file))) { os.write(data); }
+                          File[] all = dir.listFiles((d, n) -> n.startsWith("terreta-tcg-copia-auto-"));
+                          if (all != null) { java.util.Arrays.sort(all); for (int i = 0; i < all.length - 7; i++) all[i].delete(); }
+                          return "ok";
+                      }
+                      String folder = Environment.DIRECTORY_DOWNLOADS + "/Terreta TCG/";
+                      Uri base = MediaStore.Downloads.EXTERNAL_CONTENT_URI, mine = null;
+                      java.util.ArrayList<Uri> old = new java.util.ArrayList<>();
+                      try (Cursor c = getContentResolver().query(base, new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
+                              MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?", new String[]{folder, "terreta-tcg-copia-auto-%"}, MediaStore.MediaColumns.DISPLAY_NAME + " DESC")) {
+                          while (c != null && c.moveToNext()) {
+                              Uri u = ContentUris.withAppendedId(base, c.getLong(0));
+                              if (file.equals(c.getString(1))) mine = u; else old.add(u);
+                          }
+                      }
+                      if (mine == null) {
+                          ContentValues cv = new ContentValues();
+                          cv.put(MediaStore.MediaColumns.DISPLAY_NAME, file);
+                          cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                          cv.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+                          mine = getContentResolver().insert(base, cv);
+                          if (mine == null) return "no se pudo crear el archivo";
+                      }
+                      try (OutputStream os = getContentResolver().openOutputStream(mine, "wt")) { os.write(data); }
+                      for (int i = 6; i < old.size(); i++) getContentResolver().delete(old.get(i), null, null);
+                      return "ok";
+                  } catch (Exception e) {
+                      return String.valueOf(e.getMessage());
+                  }
+              }
+
               private void sendFile(String name, String mime, String b64, String text) {
                   try {
                       File dir = new File(getCacheDir(), "share");
@@ -1515,6 +1702,10 @@ jobs:
               /** Lo que la página puede pedir a la app (window.TerretaNative). */
               public class Bridge {
                   @JavascriptInterface public String version() { return appVersion(); }
+                  @JavascriptInterface public String saveCopy(String name, String json) { return copy(name, json); }
+                  @JavascriptInterface public void setColors(final String mode, final String bar, final String page, final boolean dark, final boolean camera) { runOnUiThread(() -> colors(mode, bar, page, dark, camera)); }
+                  @JavascriptInterface public void keepScreen(final boolean on) { runOnUiThread(() -> { keepOn = on; keepAwake(); }); }
+                  @JavascriptInterface public String launchTarget() { String t = target; target = ""; return t; }
                   @JavascriptInterface public void exitApp() { runOnUiThread(MainActivity.this::finish); }
                   @JavascriptInterface public void camStart() { runOnUiThread(() -> startCam(false, false)); }
                   @JavascriptInterface public void camStop() { runOnUiThread(MainActivity.this::stopCam); }
@@ -1565,5 +1756,5 @@ jobs:
         run: |
           gh release delete app-android --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create app-android terreta-tcg.apk --repo "$GITHUB_REPOSITORY" --latest \
-            --title "Terreta TCG para Android (1.1.${GITHUB_RUN_NUMBER})" \
+            --title "Terreta TCG para Android (1.2.${GITHUB_RUN_NUMBER})" \
             --notes "Descarga terreta-tcg.apk desde el móvil e instálalo. Las versiones nuevas se instalan encima sin perder los datos."
