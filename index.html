@@ -1408,13 +1408,14 @@
   .stat-highlight-card:hover{background:var(--surface-2);}
 
   .scan-frame{position:relative; border-radius:var(--radius-l); overflow:hidden; background:#0d0b12; aspect-ratio:3/4; max-width:340px; margin:0 auto; box-shadow:var(--shadow);}
-  #scanVideo{width:100%; height:100%; object-fit:cover; display:block;}
+  #scanVideo, #scanNative{width:100%; height:100%; object-fit:cover; display:block;}
+  #scanNative[hidden]{display:none;}
   .scan-guide{position:absolute; left:8%; right:8%; top:11%; height:20%; border:2px dashed rgba(255,255,255,.85); border-radius:8px; pointer-events:none;}
   .scan-guide::after{content:'Nombre de la carta'; position:absolute; top:-1.4rem; left:0; color:#fff; font-size:.65rem; font-family:var(--font-mono); text-shadow:0 1px 3px rgba(0,0,0,.6);}
   .scan-placeholder{display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#cfc9db; gap:.6rem; padding:1rem; text-align:center;}
   .scan-placeholder svg{width:34px;height:34px; opacity:.7;}
   #scanCanvas{display:none;}
-  #scanVideo{transform-origin:50% 50%; transition:transform .15s ease;}
+  #scanVideo, #scanNative{transform-origin:50% 50%; transition:transform .15s ease;}
   .scan-frame.size-big{max-width:560px;}
   .scan-frame.size-full{position:fixed; inset:0; z-index:45; max-width:none; width:100%; height:100%; aspect-ratio:auto; border-radius:0; margin:0; box-shadow:none;}
   .scan-frame.size-full .scan-card-guide{height:min(var(--guide-h, 84%), 122vw);} /* never wider than the screen */
@@ -1433,6 +1434,7 @@
   .cam-row input[type=range]{flex:1; min-width:0; accent-color:var(--accent);}
   .cam-row input[type=range].off{opacity:.45;}
   .cam-v{font-family:var(--font-mono); font-size:.76rem; color:var(--ink); min-width:2.8rem; text-align:right;}
+  .cam-lenses{flex:1; display:flex; flex-wrap:wrap; gap:.3rem;}
   .cam-seg{flex:1; display:flex;} .cam-seg button{flex:1; padding:.35rem .2rem; font-size:.72rem;}
   .cam-chip{border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); border-radius:999px; padding:.2rem .6rem; font:inherit; font-size:.72rem; cursor:pointer;}
   .cam-chip.on{background:var(--accent); color:var(--on-accent); border-color:var(--accent);}
@@ -1723,6 +1725,7 @@ window.runSplash = function(el, opts){
     <div class="scan-frame" id="scanFrame">
       <div class="scan-placeholder" id="scanPlaceholder"></div>
       <video id="scanVideo" playsinline muted hidden></video>
+      <canvas id="scanNative" width="0" height="0" hidden></canvas>
       <div class="scan-guide" id="scanGuide" hidden></div>
       <div class="scan-card-guide" id="scanCardGuide" hidden></div>
       <canvas id="scanOverlay"></canvas>
@@ -1917,6 +1920,23 @@ window.runSplash = function(el, opts){
 
 <script>
 'use strict';
+/* ---------- Android app (Terreta TCG for Android): the page runs inside it when TerretaNative exists ---------- */
+const IN_APP = !!(window.TerretaNative && typeof TerretaNative.exitApp === 'function');
+/* «Enviar a…» inside the app: Android's share sheet (the app's browser has no Web Share) */
+if(IN_APP && typeof TerretaNative.shareFile === 'function' && typeof navigator.share !== 'function'){
+  navigator.canShare = function(){ return true; };
+  navigator.share = function(d){
+    d = d || {};
+    return new Promise(function(resolve, reject){
+      const f = d.files && d.files[0];
+      if(!f){ TerretaNative.shareText(d.title || '', [d.text, d.url].filter(Boolean).join('\n')); resolve(); return; }
+      const r = new FileReader();
+      r.onload = function(){ TerretaNative.shareFile(f.name || 'archivo', f.type || 'application/octet-stream', String(r.result).split(',')[1] || '', d.text || ''); resolve(); };
+      r.onerror = function(){ reject(new Error('No se pudo leer el archivo')); };
+      r.readAsDataURL(f);
+    });
+  };
+}
 
 /* ---------- Icons ---------- */
 const ICONS = {
@@ -2107,6 +2127,12 @@ function snackbar(msg, actionLabel, onAction, ms){
 }
 function downloadBlob(content, filename, mime){
   const blob = new Blob([content], {type: mime});
+  if(IN_APP && typeof TerretaNative.saveFile === 'function'){
+    const r = new FileReader();
+    r.onload = function(){ TerretaNative.saveFile(filename, mime || 'application/octet-stream', String(r.result).split(',')[1] || ''); };
+    r.readAsDataURL(blob);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename;
@@ -4982,13 +5008,12 @@ function applyScanMode(){
 }
 async function startCamera(){
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 1280}}, audio: false});
+    const stream = await camOpen(); // the chosen lens, the phone's zoom
     state.scanStream = stream; SCAN.stream = stream;
     const video = document.getElementById('scanVideo');
-    video.srcObject = stream;
-    await video.play();
+    if(stream.native){ document.getElementById('scanNative').hidden = false; await nativeFirstFrame(); } // the app's own camera
+    else { video.srcObject = stream; await video.play(); video.hidden = false; }
     document.getElementById('scanPlaceholder').hidden = true;
-    video.hidden = false;
     document.getElementById('startCameraBtn').hidden = true;
     document.getElementById('stopCameraBtn').hidden = false;
     const track = stream.getVideoTracks()[0], caps = track && track.getCapabilities ? track.getCapabilities() : {};
@@ -5009,6 +5034,7 @@ function stopCamera(){
   SCAN.stream = null; SCAN.torch = false;
   const video = document.getElementById('scanVideo');
   video.pause(); video.srcObject = null; video.hidden = true;
+  const nv = document.getElementById('scanNative'); nv.hidden = true; nv.width = 0; nv.height = 0;
   ['scanGuide', 'scanCardGuide', 'captureBtn', 'stopCameraBtn', 'scanHud', 'scanTorchBtn'].forEach(function(id){ document.getElementById(id).hidden = true; });
   document.getElementById('scanPlaceholder').hidden = false;
   document.getElementById('startCameraBtn').hidden = false;
@@ -5022,10 +5048,10 @@ async function toggleTorch(){
 /* the part of the video that's visible in the frame (object-fit: cover), at most 480 px wide */
 function grabFrame(){
   const R = visibleRegion(); if(!R) return null;
-  const cw = Math.min(480, Math.round(R.visW)), ch = Math.round(cw * R.visH / R.visW);
+  const cw = Math.min(CAM.dig < 1 ? 600 : 480, Math.round(R.visW)), ch = Math.round(cw * R.visH / R.visW); // zoomed out: a bit more detail
   const c = document.getElementById('scanCanvas'); c.width = cw; c.height = ch;
   const ctx = c.getContext('2d', {willReadFrequently: true});
-  ctx.drawImage(R.video, R.sx, R.sy, R.visW, R.visH, 0, 0, cw, ch);
+  camDraw(ctx, R, cw, ch);
   return ctx.getImageData(0, 0, cw, ch);
 }
 function guideQuad(img){
@@ -5135,9 +5161,9 @@ function drawScanOverlay(q, w, h, j){
   x.beginPath(); q.forEach(function(p, i){ i ? x.lineTo(p[0] * k, p[1] * k) : x.moveTo(p[0] * k, p[1] * k); }); x.closePath(); x.stroke();
 }
 async function captureAndRead(){
-  const video = document.getElementById('scanVideo');
+  const video = camVideo();
   const guide = document.getElementById('scanGuide');
-  if(!video.videoWidth) { toast('La cámara aún no está lista, espera un momento.'); return; }
+  if(!camDims(video)[0]) { toast('La cámara aún no está lista, espera un momento.'); return; }
   const canvas = document.getElementById('scanCanvas');
   const frameRect = document.getElementById('scanFrame').getBoundingClientRect();
   const guideRect = guide.getBoundingClientRect();
@@ -5362,28 +5388,166 @@ function scanLangBadgeHTML(item){
   if(item.langState === 'auto') return '<span class="badge" title="Idioma detectado">' + esc(item.lang || 'EN') + ' ' + icon('sparkle', 9) + '</span>';
   return '<span class="badge">' + esc(item.lang || 'EN') + '</span>';
 }
+/* ---------- Android app: the phone's own camera ----------
+   The app opens the camera itself (so the zoom reaches the wide angle, 0,5×) and hands the page the latest
+   picture at https://camara.terreta.invalid/frame.jpg; here it's drawn on a canvas that takes the <video>'s
+   place. A stand-in «track» turns the camera panel's zoom / light / focus into calls to the app. */
+const NATIVE_CAM = IN_APP && typeof TerretaNative.camStart === 'function';
+const NC = {on: false, waiters: [], n: 0, loop: 0, zoom: 1};
+window.__terretaCam = {
+  onState: function(s){ const w = NC.waiters; NC.waiters = []; w.forEach(function(f){ f(s); }); }
+};
+function nativeCamStream(){
+  return new Promise(function(resolve, reject){
+    let done = false;
+    const t = setTimeout(function(){ if(done) return; done = true; reject(new Error('la cámara no responde')); }, 60000); // (the permission question may take a while)
+    NC.waiters.push(function(s){
+      if(done) return; done = true; clearTimeout(t);
+      if(!s || !s.ok){ reject(new Error(s && s.error || 'no se pudo abrir la cámara')); return; }
+      resolve(nativeStream(s));
+    });
+    try{ TerretaNative.camStart(); }catch(e){ done = true; clearTimeout(t); reject(e); }
+  });
+}
+function nativeStream(s){
+  NC.on = true; NC.zoom = s.zoom || 1;
+  const track = {
+    kind: 'video', label: 'Cámara del móvil', readyState: 'live',
+    getCapabilities: function(){ return {zoom: {min: s.minZoom, max: s.maxZoom, step: 0.01}, torch: !!s.torch, focusMode: ['continuous', 'single-shot'], pointsOfInterest: true}; },
+    getSettings: function(){ return {deviceId: 'app', zoom: NC.zoom}; },
+    applyConstraints: async function(c){
+      const a = (c && c.advanced && c.advanced[0]) || c || {};
+      if(typeof a.zoom === 'number'){ NC.zoom = a.zoom; TerretaNative.camZoom(a.zoom); }
+      if(typeof a.torch === 'boolean') TerretaNative.camTorch(a.torch);
+      if(a.pointsOfInterest && a.pointsOfInterest[0]) TerretaNative.camFocus(a.pointsOfInterest[0].x, a.pointsOfInterest[0].y);
+    },
+    stop: function(){ if(this.readyState === 'ended') return; this.readyState = 'ended'; NC.on = false; NC.loop++; try{ TerretaNative.camStop(); }catch(e){} }
+  };
+  nativeFrames();
+  return {native: true, getVideoTracks: function(){ return [track]; }, getTracks: function(){ return [track]; }};
+}
+/* keep the canvas showing the camera's latest picture (about 20 a second) */
+async function nativeFrames(){
+  const id = ++NC.loop, c = document.getElementById('scanNative'), x = c.getContext('2d');
+  while(NC.on && id === NC.loop){
+    const t0 = performance.now();
+    try{
+      const r = await fetch('https://camara.terreta.invalid/frame.jpg?n=' + (NC.n++), {cache: 'no-store'});
+      if(r.status === 200){
+        const bmp = await createImageBitmap(await r.blob());
+        if(id !== NC.loop){ bmp.close(); break; }
+        const resized = c.width !== bmp.width || c.height !== bmp.height;
+        if(resized){ c.width = bmp.width; c.height = bmp.height; }
+        x.drawImage(bmp, 0, 0); bmp.close();
+        if(resized) c.dispatchEvent(new Event('resize'));
+      }
+    }catch(e){}
+    const dt = performance.now() - t0;
+    await sleep(Math.max(15, 45 - dt));
+  }
+}
+/* wait for the first picture (the page needs its size) */
+function nativeFirstFrame(){
+  const c = document.getElementById('scanNative');
+  return new Promise(function(resolve){
+    const t0 = Date.now();
+    (function w(){ if(c.width > 0 || Date.now() - t0 > 4000) resolve(); else setTimeout(w, 50); })();
+  });
+}
 /* ---------- Scanner: camera settings ----------
-   Zoom (the phone's own when the browser offers it, otherwise a digital zoom that also narrows what's
-   analysed), focus (tap the picture; a near-focus slider when the phone allows it), the size of the
-   camera view (normal, large, full screen) and the size of the card guide. Remembered. */
-const CAM = {caps: {}, optical: false, zoom: 1, focusTimer: null, prevSize: null};
-function camSettings(){ return Object.assign({zoom: 1, size: 'normal', guide: 84}, state.settings.cam || {}); }
+   Lens (the phone's other back cameras, e.g. the 0,5× wide angle, when the browser lists them), zoom (the
+   phone's own when the browser offers it, otherwise digital; below 1× it shows the whole camera picture),
+   focus (tap the picture; a near-focus slider when the phone allows it), the size of the camera view
+   (normal, large, full screen) and the size of the card guide. Remembered. */
+const CAM = {caps: {}, optical: false, zoom: 1, dig: 1, opt: null, focusTimer: null, prevSize: null, lenses: [], lensId: null, switching: false, tabSwitch: false, gen: 0};
+const CAM_APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function camSettings(){ return Object.assign({zoom: 1, size: 'normal', guide: 84, lens: null, lensLabel: ''}, state.settings.cam || {}); }
 function saveCamSettings(patch){ state.settings.cam = Object.assign(camSettings(), patch); saveSettings(); }
 function camTrack(){ return SCAN.stream && SCAN.stream.getVideoTracks()[0]; }
-/* the part of the video shown in the frame (object-fit: cover, then the digital zoom), in video pixels */
+/* what shows the camera: the <video>, or in the Android app a canvas fed by the phone's own camera */
+function camVideo(){ return document.getElementById(SCAN.stream && SCAN.stream.native ? 'scanNative' : 'scanVideo'); }
+function camDims(v){ return v.tagName === 'CANVAS' ? [v.width, v.height] : [v.videoWidth, v.videoHeight]; }
+/* what the camera is asked for: the chosen lens (or the back camera) and the phone's own zoom */
+function camConstraints(o){
+  o = o || {};
+  const cs = camSettings(), v = {width: {ideal: 1280}, height: {ideal: 1280}};
+  if(!o.noZoom && !CAM_APPLE) v.zoom = true; // Android Chrome only gives its zoom when asked (it asks once)
+  if(o.deviceId) v.deviceId = {exact: o.deviceId};
+  else if(!o.facing && cs.lens) v.deviceId = {exact: cs.lens};
+  else v.facingMode = 'environment';
+  return {video: v, audio: false};
+}
+/* open the camera; if the chosen lens is gone or the zoom isn't allowed, fall back step by step */
+async function camOpen(o){
+  if(NATIVE_CAM) return nativeCamStream(); // Android app: the phone's camera, all its lenses through the zoom
+  o = o || {};
+  const tries = [o, Object.assign({}, o, {noZoom: true})];
+  if(!o.deviceId) tries.push({facing: true}, {facing: true, noZoom: true});
+  let err = null;
+  for(let i = 0; i < tries.length; i++){
+    try{ return await navigator.mediaDevices.getUserMedia(camConstraints(tries[i])); }
+    catch(e){ err = e; if(e && e.name === 'NotAllowedError' && (tries[i].noZoom || CAM_APPLE)) break; } // a real «no»: don't ask again
+  }
+  throw err;
+}
+/* the back cameras this browser lists, with short names */
+async function camListLenses(){
+  if(NATIVE_CAM) return []; // the app's zoom already goes through the lenses
+  let list = [];
+  try{ list = (await navigator.mediaDevices.enumerateDevices()).filter(function(d){ return d.kind === 'videoinput' && d.deviceId; }); }catch(e){}
+  const out = []; let n = 0;
+  list.forEach(function(d){
+    let facing = null;
+    try{ const c = d.getCapabilities && d.getCapabilities(); if(c && c.facingMode && c.facingMode.length) facing = c.facingMode[0]; }catch(e){}
+    const lab = d.label || '';
+    if(facing ? facing === 'user' : /front|frontal|delanter|selfie|facetime|\buser\b/i.test(lab)) return;
+    if(/desk|escritorio/i.test(lab)) return;
+    const short = /ultra|0[.,]5/i.test(lab) ? '0,5×' : /tele/i.test(lab) ? 'Tele' : /triple|dual/i.test(lab) ? 'Auto' : /back camera|rear camera|c[aá]mara trasera|c[aá]mara posterior/i.test(lab) ? '1×' : 'Cámara ' + (++n);
+    out.push({id: d.deviceId, label: lab, short: short});
+  });
+  return out;
+}
+/* the smallest digital zoom: the whole camera picture in the view (1 when the view already shows all of it) */
+function camFit(){
+  const v = camVideo(), f = document.getElementById('scanFrame'), vd = camDims(v);
+  const vw = vd[0], vh = vd[1], bw = f.clientWidth, bh = f.clientHeight;
+  if(!vw || !vh || !bw || !bh) return 1;
+  const fit = Math.min(bw / vw, bh / vh) / Math.max(bw / vw, bh / vh), r = Math.ceil(fit * 20) / 20;
+  return r > 0.95 ? 1 : Math.max(0.5, r);
+}
+function camRange(){
+  const zc = CAM.caps.zoom, fit = camFit();
+  if(CAM.optical) return {min: +(zc.min * fit).toFixed(2), max: Math.min(zc.max, 10), step: fit < 1 ? 0.05 : (zc.step || 0.1)};
+  return {min: fit, max: 3, step: 0.05};
+}
+/* a zoom value → the phone's part and the digital part */
+function camSplit(z){
+  const zc = CAM.caps.zoom;
+  if(CAM.optical){ const o = Math.max(zc.min, Math.min(zc.max, z)); return {o: o, d: Math.min(1, z / zc.min)}; }
+  return {o: null, d: z};
+}
+function camZoomLabel(z){ return (z < 1 ? String(Math.round(z * 100) / 100) : z.toFixed(1)).replace('.', ',') + '×'; }
+/* the part of the camera picture shown in the view, in video pixels (below 1× it reaches past the picture) */
 function visibleRegion(){
-  const video = document.getElementById('scanVideo'), frame = document.getElementById('scanFrame');
-  const vw = video.videoWidth, vh = video.videoHeight; if(!vw || !vh || !frame.clientWidth) return null;
-  const bw = frame.clientWidth, bh = frame.clientHeight, s = Math.max(bw / vw, bh / vh), z = CAM.optical ? 1 : (CAM.zoom || 1);
+  const video = camVideo(), frame = document.getElementById('scanFrame'), vd = camDims(video);
+  const vw = vd[0], vh = vd[1]; if(!vw || !vh || !frame.clientWidth) return null;
+  const bw = frame.clientWidth, bh = frame.clientHeight, s = Math.max(bw / vw, bh / vh), z = CAM.dig || 1;
   const visW = bw / s / z, visH = bh / s / z;
   return {video: video, vw: vw, vh: vh, sx: (vw - visW) / 2, sy: (vh - visH) / 2, visW: visW, visH: visH, bw: bw, bh: bh};
+}
+/* draw the shown part (dark outside the camera picture) */
+function camDraw(ctx, R, w, h){
+  if(R.sx < 0 || R.sy < 0){ ctx.fillStyle = '#0d0b12'; ctx.fillRect(0, 0, w, h); }
+  const x0 = Math.max(0, R.sx), y0 = Math.max(0, R.sy), x1 = Math.min(R.vw, R.sx + R.visW), y1 = Math.min(R.vh, R.sy + R.visH);
+  const kx = w / R.visW, ky = h / R.visH;
+  ctx.drawImage(R.video, x0, y0, x1 - x0, y1 - y0, (x0 - R.sx) * kx, (y0 - R.sy) * ky, (x1 - x0) * kx, (y1 - y0) * ky);
 }
 /* a sharp copy of what's shown (up to 1280 px wide) — for reading the card's name */
 function grabFrameHi(){
   const R = visibleRegion(); if(!R) return null;
   const w = Math.min(1280, Math.round(R.visW)), h = Math.round(w * R.visH / R.visW);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(R.video, R.sx, R.sy, R.visW, R.visH, 0, 0, w, h);
+  const x = c.getContext('2d', {willReadFrequently: true}); camDraw(x, R, w, h);
   return x.getImageData(0, 0, w, h);
 }
 function camApplyLayout(){
@@ -5395,16 +5559,20 @@ function camApplyLayout(){
   document.body.classList.toggle('scan-full', full);
   const fb = document.getElementById('scanFullBar'); if(fb) fb.hidden = !full;
   const fc = document.getElementById('camFullCapture'), cb = document.getElementById('captureBtn'); if(fc && cb) fc.hidden = cb.hidden; // «Leer nombre» mode
-  const v = document.getElementById('scanVideo');
-  v.style.transform = !CAM.optical && CAM.zoom > 1 ? 'scale(' + CAM.zoom.toFixed(2) + ')' : '';
+  const v = camVideo(), d = CAM.dig || 1;
+  if(d >= 1){ v.style.objectFit = ''; v.style.transform = d > 1.001 ? 'scale(' + d.toFixed(3) + ')' : ''; }
+  else {
+    const vd = camDims(v), vw = vd[0], vh = vd[1], bw = frame.clientWidth, bh = frame.clientHeight;
+    if(vw && bw){ v.style.objectFit = 'contain'; v.style.transform = 'scale(' + (d * Math.max(bw / vw, bh / vh) / Math.min(bw / vw, bh / vh)).toFixed(3) + ')'; }
+  }
 }
-async function camSetZoom(z){
-  const zc = CAM.caps.zoom;
-  if(CAM.optical && zc){
-    z = Math.max(zc.min, Math.min(zc.max, z));
-    try{ await camTrack().applyConstraints({advanced: [{zoom: z}]}); }catch(e){}
-  } else z = Math.max(1, Math.min(3, z));
-  CAM.zoom = z; saveCamSettings({zoom: z});
+/* set the zoom (kept within what this view and phone allow; `keep`: don't save, e.g. after a view change) */
+async function camSetZoom(z, keep){
+  const r = camRange(); z = Math.max(r.min, Math.min(r.max, z));
+  const p = camSplit(z);
+  if(p.o != null && p.o !== CAM.opt){ try{ await camTrack().applyConstraints({advanced: [{zoom: p.o}]}); CAM.opt = p.o; }catch(e){} }
+  CAM.zoom = z; CAM.dig = p.d;
+  if(!keep) saveCamSettings({zoom: z});
   camApplyLayout(); renderCamPanel(true);
 }
 /* tap the picture to focus there (when the phone lets the browser do it) */
@@ -5419,7 +5587,7 @@ async function camFocusAt(px, py){
     if(fm.indexOf('single-shot') > -1) adv.focusMode = 'single-shot';
     await t.applyConstraints({advanced: [adv]});
     clearTimeout(CAM.focusTimer);
-    if(fm.indexOf('continuous') > -1) CAM.focusTimer = setTimeout(function(){ const tt = camTrack(); if(tt && !camSettings().focusDist) tt.applyConstraints({advanced: [{focusMode: 'continuous'}]}).catch(function(){}); }, 2500);
+    if(fm.indexOf('continuous') > -1) CAM.focusTimer = setTimeout(function(){ const tt = camTrack(); if(tt && camSettings().focusDist == null) tt.applyConstraints({advanced: [{focusMode: 'continuous'}]}).catch(function(){}); }, 2500);
   }catch(e){}
 }
 async function camSetFocusDistance(v){
@@ -5435,59 +5603,106 @@ function camSetSize(size, fromNav){
   const was = camSettings().size;
   if(size === 'full' && was !== 'full'){ CAM.prevSize = was; navPush(); }
   saveCamSettings({size: size});
-  camApplyLayout(); renderCamPanel(true);
+  camApplyLayout();
+  if(SCAN.stream) camSetZoom(camSettings().zoom, true); else renderCamPanel(true); // what this view allows (the saved zoom is kept)
   if(was === 'full' && size !== 'full' && !fromNav){ ignoreNextPop = true; navBack(); }
   setTimeout(function(){ const f = document.getElementById('scanFrame'); if(f && size !== 'full') f.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }, 50);
+}
+/* switch to another of the phone's cameras (e.g. the wide angle) */
+async function camSwitchLens(id){
+  if(!SCAN.stream || CAM.switching || id === CAM.lensId) return;
+  CAM.switching = true;
+  const gen = CAM.gen, lens = CAM.lenses.find(function(l){ return l.id === id; });
+  let stream = null;
+  SCAN.stream.getTracks().forEach(function(t){ t.stop(); }); // many phones can't have two cameras open
+  try{ stream = await camOpen({deviceId: id}); }
+  catch(e){
+    toast('No se ha podido abrir esa cámara.');
+    id = null;
+    try{ stream = await camOpen({facing: true}); }catch(e2){ CAM.switching = false; stopCamera(); return; }
+  }
+  if(gen !== CAM.gen){ stream.getTracks().forEach(function(t){ t.stop(); }); CAM.switching = false; return; } // camera turned off meanwhile
+  state.scanStream = stream; SCAN.stream = stream; SCAN.torch = false; SCAN.lastQuad = null;
+  const video = document.getElementById('scanVideo'); video.srcObject = stream;
+  try{ await video.play(); }catch(e){}
+  const t = camTrack(), caps = t && t.getCapabilities ? t.getCapabilities() : {};
+  const tb = document.getElementById('scanTorchBtn'); tb.hidden = !caps.torch; tb.classList.remove('on');
+  saveCamSettings({lens: id, lensLabel: id && lens ? lens.label : '', zoom: 1});
+  CAM.switching = false;
+  await camOnStart(true);
 }
 function renderCamPanel(keepOpen){
   const el = document.getElementById('camPanel'), fb = document.getElementById('scanFullBar');
   if(!el) return;
   const on = !!SCAN.stream; el.hidden = !on; if(!on){ el.innerHTML = ''; if(fb) fb.innerHTML = ''; return; }
-  const cs = camSettings(), zc = CAM.caps.zoom, fd = CAM.caps.focusDistance, fm = CAM.caps.focusMode || [];
-  const zMin = CAM.optical ? zc.min : 1, zMax = CAM.optical ? Math.min(zc.max, 10) : 3, zStep = CAM.optical ? (zc.step || 0.1) : 0.1;
-  const zLabel = CAM.zoom.toFixed(1).replace('.', ',') + '×';
+  const cs = camSettings(), fd = CAM.caps.focusDistance, fm = CAM.caps.focusMode || [];
+  const zr = camRange(), zLabel = camZoomLabel(CAM.zoom);
   const canTapFocus = fm.indexOf('single-shot') > -1 || fm.indexOf('continuous') > -1 || 'pointsOfInterest' in CAM.caps;
+  const lenses = CAM.lenses.length > 1 ? CAM.lenses : [], cur = lenses.find(function(l){ return l.id === CAM.lensId; });
+  const lensHTML = lenses.length
+    ? '<div class="cam-row"><span class="cam-l">' + icon('camera', 14) + ' Cámara</span><div class="cam-lenses" id="camLenses">' + lenses.map(function(l){ return '<button type="button" class="cam-chip' + (l.id === CAM.lensId ? ' on' : '') + '" data-id="' + esc(l.id) + '" title="' + esc(l.label || l.short) + '">' + esc(l.short) + '</button>'; }).join('') + '</div></div>'
+    : '';
   const focusHTML = fd && fm.indexOf('manual') > -1
     ? '<div class="cam-row"><span class="cam-l">' + icon('search', 14) + ' Enfoque</span><input type="range" id="camFocus" min="' + fd.min + '" max="' + fd.max + '" step="' + (fd.step || 0.01) + '" value="' + (cs.focusDist != null ? cs.focusDist : fd.min) + '"' + (cs.focusDist == null ? ' class="off"' : '') + '><button type="button" class="cam-chip' + (cs.focusDist == null ? ' on' : '') + '" id="camFocusAuto">Auto</button></div>'
     : '';
+  const notes = [canTapFocus ? 'Toca la imagen para enfocar en ese punto.' : 'Tu móvil no deja ajustar el enfoque desde el navegador: aleja un poco la carta si sale borrosa.'];
+  if(!CAM.optical) notes.push('El zoom es digital (tu móvil no da el suyo al navegador).');
+  if(lenses.length && !lenses.some(function(l){ return l.short === '0,5×'; })) notes.push('Si buscas el gran angular (0,5×), prueba las otras cámaras.');
+  if(!lenses.length && zr.min >= 1) notes.push(cs.size === 'full' ? '' : 'Para alejar por debajo de 1×: «Pantalla completa» enseña toda la imagen de la cámara.');
   const sizeSeg = '<div class="segmented cam-seg" id="camSizeSeg">' + [['normal', 'Normal'], ['big', 'Grande'], ['full', 'Pantalla completa']].map(function(o){ return '<button type="button" data-v="' + o[0] + '"' + (cs.size === o[0] ? ' class="active"' : '') + '>' + o[1] + '</button>'; }).join('') + '</div>';
   el.innerHTML =
-    '<div class="cam-row"><span class="cam-l">' + icon('plus', 14) + ' Zoom</span><input type="range" id="camZoom" min="' + zMin + '" max="' + zMax + '" step="' + zStep + '" value="' + CAM.zoom + '"><b class="cam-v" id="camZoomV">' + zLabel + '</b></div>' +
+    lensHTML +
+    '<div class="cam-row"><span class="cam-l">' + icon('plus', 14) + ' Zoom</span><input type="range" id="camZoom" min="' + zr.min + '" max="' + zr.max + '" step="' + zr.step + '" value="' + CAM.zoom + '"><b class="cam-v" id="camZoomV">' + zLabel + '</b></div>' +
     focusHTML +
-    '<div class="cam-note">' + (canTapFocus ? 'Toca la imagen para enfocar en ese punto.' : 'Tu móvil no deja ajustar el enfoque desde el navegador: aleja un poco la carta si sale borrosa.') + (CAM.optical ? '' : ' El zoom es digital (tu móvil no da el suyo al navegador).') + '</div>' +
+    '<div class="cam-note">' + notes.filter(Boolean).join(' ') + '</div>' +
     '<div class="cam-row"><span class="cam-l">' + icon('grid', 14) + ' Vista</span>' + sizeSeg + '</div>' +
     '<div class="cam-row"><span class="cam-l">' + icon('cards', 14) + ' Guía</span><input type="range" id="camGuide" min="50" max="100" step="1" value="' + cs.guide + '"><b class="cam-v" id="camGuideV">' + cs.guide + ' %</b></div>';
-  if(fb) fb.innerHTML = '<input type="range" id="camZoomFull" min="' + zMin + '" max="' + zMax + '" step="' + zStep + '" value="' + CAM.zoom + '" aria-label="Zoom"><b class="cam-v" id="camZoomFullV">' + zLabel + '</b><button type="button" class="scan-full-exit" id="camFullCapture" hidden>' + icon('camera', 16) + ' Leer</button><button type="button" class="scan-full-exit" id="camFullExit">' + icon('x', 16) + ' Salir</button>';
-  const zoomInput = function(id){ const r = document.getElementById(id); if(!r) return; r.addEventListener('input', function(){ const z = +r.value; ['camZoomV', 'camZoomFullV'].forEach(function(k){ const b = document.getElementById(k); if(b) b.textContent = z.toFixed(1).replace('.', ',') + '×'; }); CAM.zoom = z; camApplyLayout(); }); r.addEventListener('change', function(){ camSetZoom(+r.value); }); };
+  if(fb) fb.innerHTML = (lenses.length ? '<button type="button" class="scan-full-exit" id="camFullLens" title="Cambiar de cámara">' + icon('camera', 16) + ' ' + esc(cur ? cur.short : 'Cámara') + '</button>' : '') +
+    '<input type="range" id="camZoomFull" min="' + zr.min + '" max="' + zr.max + '" step="' + zr.step + '" value="' + CAM.zoom + '" aria-label="Zoom"><b class="cam-v" id="camZoomFullV">' + zLabel + '</b><button type="button" class="scan-full-exit" id="camFullCapture" hidden>' + icon('camera', 16) + ' Leer</button><button type="button" class="scan-full-exit" id="camFullExit">' + icon('x', 16) + ' Salir</button>';
+  const zoomInput = function(id){ const r = document.getElementById(id); if(!r) return; r.addEventListener('input', function(){ const z = +r.value; ['camZoomV', 'camZoomFullV'].forEach(function(k){ const b = document.getElementById(k); if(b) b.textContent = camZoomLabel(z); }); CAM.zoom = z; CAM.dig = camSplit(z).d; camApplyLayout(); }); r.addEventListener('change', function(){ camSetZoom(+r.value); }); };
   zoomInput('camZoom'); zoomInput('camZoomFull');
   const g = document.getElementById('camGuide');
   g.addEventListener('input', function(){ document.getElementById('camGuideV').textContent = g.value + ' %'; document.getElementById('scanFrame').style.setProperty('--guide-h', g.value + '%'); });
   g.addEventListener('change', function(){ saveCamSettings({guide: +g.value}); });
   document.querySelectorAll('#camSizeSeg button').forEach(function(b){ b.addEventListener('click', function(){ camSetSize(b.dataset.v); }); });
+  document.querySelectorAll('#camLenses button').forEach(function(b){ b.addEventListener('click', function(){ camSwitchLens(b.dataset.id); }); });
+  const fl = document.getElementById('camFullLens'); if(fl) fl.addEventListener('click', function(){ const i = lenses.findIndex(function(l){ return l.id === CAM.lensId; }); camSwitchLens(lenses[(i + 1) % lenses.length].id); });
   const fcap = document.getElementById('camFullCapture'); if(fcap) fcap.addEventListener('click', function(){ document.getElementById('captureBtn').click(); });
   camApplyLayout();
   const ex = document.getElementById('camFullExit'); if(ex) ex.addEventListener('click', function(){ camSetSize(CAM.prevSize && CAM.prevSize !== 'full' ? CAM.prevSize : 'normal'); });
   const f = document.getElementById('camFocus'); if(f) f.addEventListener('change', function(){ camSetFocusDistance(+f.value); });
   const fa = document.getElementById('camFocusAuto'); if(fa) fa.addEventListener('click', function(){ camSetFocusDistance(null); });
 }
-/* when the camera starts: what this phone allows, and the saved settings */
-async function camOnStart(){
+/* when the camera starts (or changes lens): what this phone allows, and the saved settings */
+async function camOnStart(relens){
   const t = camTrack();
   CAM.caps = (t && t.getCapabilities) ? (t.getCapabilities() || {}) : {};
   CAM.optical = !!(CAM.caps.zoom && CAM.caps.zoom.max > CAM.caps.zoom.min);
+  const st = (t && t.getSettings) ? (t.getSettings() || {}) : {};
+  CAM.lensId = st.deviceId || null;
+  CAM.opt = CAM.optical && typeof st.zoom === 'number' ? st.zoom : null;
+  CAM.zoom = CAM.opt != null ? CAM.opt : 1; CAM.dig = 1;
   const cs = camSettings();
-  CAM.zoom = 1;
-  if(cs.size === 'full'){ CAM.prevSize = 'normal'; navPush(); } // back leaves full screen
-  if(cs.zoom && cs.zoom !== 1) await camSetZoom(cs.zoom); else { camApplyLayout(); renderCamPanel(); }
+  if(cs.size === 'full' && !relens){ CAM.prevSize = 'normal'; navPush(); } // back leaves full screen
+  camApplyLayout();
+  CAM.lenses = await camListLenses();
+  if(!SCAN.stream) return; // turned off meanwhile
+  // the chosen lens, found by its name if the browser gave it a new id (iPhone)
+  if(!relens && cs.lensLabel && t && t.label !== cs.lensLabel){
+    const same = CAM.lenses.find(function(l){ return l.label === cs.lensLabel; });
+    if(same && same.id !== CAM.lensId){ await camSwitchLens(same.id); return; }
+  }
+  await camSetZoom(cs.zoom && cs.zoom !== 1 ? cs.zoom : CAM.zoom, true);
   if(cs.focusDist != null && CAM.caps.focusDistance) camSetFocusDistance(cs.focusDist);
 }
 function camOnStop(){
-  CAM.caps = {}; CAM.optical = false;
+  CAM.gen++;
+  CAM.caps = {}; CAM.optical = false; CAM.dig = 1; CAM.opt = null;
   if(document.body.classList.contains('scan-full') && !CAM.tabSwitch){ ignoreNextPop = true; navBack(); } // its history entry goes too (switchTab handles it itself)
   CAM.tabSwitch = false;
   document.body.classList.remove('scan-full');
   const frame = document.getElementById('scanFrame'); if(frame) frame.classList.remove('size-full');
-  const v = document.getElementById('scanVideo'); if(v) v.style.transform = '';
+  ['scanVideo', 'scanNative'].forEach(function(id){ const v = document.getElementById(id); if(v){ v.style.transform = ''; v.style.objectFit = ''; } });
   renderCamPanel();
 }
 function bindCamPanel(){
@@ -5496,6 +5711,12 @@ function bindCamPanel(){
     const r = e.currentTarget.getBoundingClientRect();
     camFocusAt(e.clientX - r.left, e.clientY - r.top);
   });
+  // the camera picture or the screen changed size (turning the phone, another lens): what the zoom allows
+  let rt = null;
+  const refit = function(){ clearTimeout(rt); rt = setTimeout(function(){ if(SCAN.stream && !CAM.switching) camSetZoom(camSettings().zoom, true); }, 150); };
+  document.getElementById('scanVideo').addEventListener('resize', refit);
+  document.getElementById('scanNative').addEventListener('resize', refit);
+  window.addEventListener('resize', refit);
   camApplyLayout();
 }
 /* ---------- Scan queue ("Todas las escaneadas") ----------
@@ -9547,6 +9768,7 @@ function applyTopLayer(){
 }
 function requestExitConfirm(){
   if(confirm('¿Seguro que quieres salir de Terreta TCG?')){
+    if(IN_APP){ TerretaNative.exitApp(); pushNavGuard(); return; }
     history.back(); // nothing of ours left pushed: this lets the app actually close
   } else {
     pushNavGuard(); // restore the buffer so the next back press behaves the same way
