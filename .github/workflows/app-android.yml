@@ -2,7 +2,8 @@
 # Crea la app Android de Terreta TCG: abre la web (https://magicterreta.github.io/vault-mtg/, así que se
 # actualiza sola con cada index.html que subas) y le da la cámara del propio móvil, con el zoom que llega al
 # gran angular (0,5×). También guarda las descargas en «Descargas», usa «Compartir» de Android y el botón
-# atrás del móvil.
+# atrás del móvil. El reconocimiento de las cartas se hace en la propia app (HuellasCore, ScanEngine), que además
+# lee el número, la edición y el idioma del pie de la carta.
 # Se ejecuta al subir este archivo y a mano (Actions → App Android → Run workflow).
 # Necesita el secreto ANDROID_KEYSTORE (la clave con la que se firma la app: sin ella, cada versión
 # obligaría a desinstalar la anterior y se perderían los datos de la app).
@@ -92,7 +93,8 @@ jobs:
                   minSdk 26
                   targetSdk 34
                   versionCode run
-                  versionName "1.0.${run}"
+                  versionName "1.1.${run}"
+                  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } // el lector de texto, solo para móviles
               }
               signingConfigs {
                   release {
@@ -125,6 +127,8 @@ jobs:
               implementation "androidx.camera:camera-core:$cx"
               implementation "androidx.camera:camera-camera2:$cx"
               implementation "androidx.camera:camera-lifecycle:$cx"
+              implementation "androidx.camera:camera-view:$cx"
+              implementation 'com.google.mlkit:text-recognition:16.0.1' // leer el pie de la carta, en el propio móvil
               implementation 'androidx.activity:activity:1.9.2'
               implementation 'androidx.core:core:1.13.1'
           }
@@ -176,6 +180,687 @@ jobs:
               </foreground>
           </adaptive-icon>
           EOF
+          cat > app/src/main/java/es/terreta/tcg/HuellasCore.java <<'EOF'
+          package es.terreta.tcg;
+
+          import java.util.Arrays;
+
+          /**
+           * El mismo reconocimiento por huellas que la web (HC, en index.html), en Java: encontrar el borde de la carta,
+           * enderezarla, sacar su huella de 256 bits y buscar la más parecida. Las huellas tienen que salir IGUALES que
+           * en la web (se comparan con huellas.bin, que se genera con aquel código): si cambia allí, cambia aquí.
+           * Solo Java, sin nada de Android.
+           */
+          final class HuellasCore {
+              static final int N = 32, BITS = 256, CHROMA = 48, GREY = BITS - 2 * CHROMA;
+              static final double CARD_AR = 63.0 / 88.0, Y1 = 0.72;
+              private static final int CW = 104, CH = 146;
+              private static final int[] OU = new int[BITS], OV = new int[BITS];
+              private static final double[] COS = new double[N * N];
+              static {
+                  int n = 0;
+                  for (int s = 1; n < BITS; s++) for (int u = 0; u <= s && n < BITS; u++) { int v = s - u; if (u < N && v < N) { OU[n] = u; OV[n] = v; n++; } }
+                  for (int k = 0; k < N; k++) for (int x = 0; x < N; x++) COS[k * N + x] = Math.cos((2 * x + 1) * k * Math.PI / (2 * N));
+              }
+
+              /** Imagen en color, 0xRRGGBB por píxel. */
+              static final class Img {
+                  final int[] px; final int w, h;
+                  Img(int[] px, int w, int h) { this.px = px; this.w = w; this.h = h; }
+              }
+              static final class Hit { final int i, d; Hit(int i, int d) { this.i = i; this.d = d; } }
+              static final class Cand { double[][] q; final double score; Cand(double[][] q, double score) { this.q = q; this.score = score; } }
+              static final class Result { Hit[] list = new Hit[0]; double[][] q; int[] hash; boolean fast; double[][] seen; }
+              static final class Move {
+                  double dx = 0, dy = 0, sx = 1, sy = 1, r = 0;
+                  Move() {}
+                  Move(double sx, double sy) { this.sx = sx; this.sy = sy; }
+                  Move copy() { Move m = new Move(sx, sy); m.dx = dx; m.dy = dy; m.r = r; return m; }
+                  void add(int k, double v) { switch (k) { case 0: dx += v; break; case 1: dy += v; break; case 2: sx += v; break; case 3: sy += v; break; default: r += v; } }
+              }
+
+              /** Huellas de todas las cartas: 8 enteros por carta. */
+              int[] db = new int[0];
+              private byte[] d64 = new byte[0];
+
+              void setDb(int[] words) { db = words; d64 = new byte[words.length >> 3]; }
+
+              // ---------- huella ----------
+              private final double[] s0 = new double[N * N], s1 = new double[N * N], s2 = new double[N * N], cnt = new double[N * N];
+
+              private void thumbs(Img im) {
+                  int w = im.w, h = im.h;
+                  double x0 = w * 0.04, x1 = w * 0.96, y0 = h * 0.03, y1 = h * Y1, cw = (x1 - x0) / N, ch = (y1 - y0) / N;
+                  Arrays.fill(s0, 0); Arrays.fill(s1, 0); Arrays.fill(s2, 0); Arrays.fill(cnt, 0);
+                  int ys = Math.max(0, (int) Math.floor(y0)), ye = Math.min(h, (int) Math.ceil(y1)), xs = Math.max(0, (int) Math.floor(x0)), xe = Math.min(w, (int) Math.ceil(x1));
+                  for (int y = ys; y < ye; y++) {
+                      int cy = (int) Math.floor((y + 0.5 - y0) / ch); if (cy < 0 || cy >= N) continue;
+                      for (int x = xs; x < xe; x++) {
+                          int cx = (int) Math.floor((x + 0.5 - x0) / cw); if (cx < 0 || cx >= N) continue;
+                          int p = im.px[y * w + x], c = cy * N + cx, r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+                          s0[c] += 0.299 * r + 0.587 * g + 0.114 * b; s1[c] += b - (r + g) / 2.0; s2[c] += r - g; cnt[c]++;
+                      }
+                  }
+              }
+
+              private final double[] tmp = new double[N * N];
+
+              private void bits(double[] t, int n, int[] out, int at) {
+                  int m = 0; for (int i = 0; i < n; i++) m = Math.max(m, Math.max(OU[i], OV[i])); // solo las frecuencias que se usan
+                  for (int y = 0; y < N; y++) for (int u = 0; u <= m; u++) { double a = 0; for (int x = 0; x < N; x++) a += t[y * N + x] * COS[u * N + x]; tmp[y * N + u] = a; }
+                  double[] co = new double[n];
+                  for (int i = 0; i < n; i++) { int fy = OU[i], fx = OV[i]; double b = 0; for (int y = 0; y < N; y++) b += tmp[y * N + fx] * COS[fy * N + y]; co[i] = b; }
+                  double[] s = co.clone(); Arrays.sort(s); double med = s[n >> 1];
+                  for (int j = 0; j < n; j++) if (co[j] > med) { int k = at + j; out[k >> 5] |= 1 << (k & 31); }
+              }
+
+              int[] hash(Img im) {
+                  thumbs(im);
+                  return finish();
+              }
+
+              private int[] finish() {
+                  int[] h = new int[BITS / 32];
+                  for (int i = 0; i < N * N; i++) { if (cnt[i] > 0) { s0[i] /= cnt[i]; s1[i] /= cnt[i]; s2[i] /= cnt[i]; } else { s0[i] = 0; s1[i] = 0; s2[i] = 0; } }
+                  bits(s0, GREY, h, 0); bits(s1, CHROMA, h, GREY); bits(s2, CHROMA, h, GREY + CHROMA);
+                  return h;
+              }
+
+              static int dist(int[] a, int ai, int[] b) { int s = 0; for (int k = 0; k < 8; k++) s += Integer.bitCount(a[ai + k] ^ b[k]); return s; }
+
+              Hit[] search(int[] h, int k) {
+                  int n = db.length >> 3, h0 = h[0], h1 = h[1]; int[] hist = new int[66];
+                  for (int i = 0, p = 0; i < n; i++, p += 8) { int dd = Integer.bitCount(db[p] ^ h0) + Integer.bitCount(db[p + 1] ^ h1); d64[i] = (byte) dd; hist[dd]++; }
+                  int thr = 0, acc = 0; while (thr < 64 && acc + hist[thr] < 800) { acc += hist[thr]; thr++; }
+                  // los k más cercanos, en orden (a igual distancia, el primero de la lista)
+                  int[] bi = new int[k], bd = new int[k]; int m = 0;
+                  for (int j = 0; j < n; j++) {
+                      if (d64[j] > thr) continue;
+                      int d = dist(db, j * 8, h);
+                      if (m == k && d >= bd[m - 1]) continue;
+                      int at = m < k ? m++ : k - 1;
+                      while (at > 0 && bd[at - 1] > d) { bd[at] = bd[at - 1]; bi[at] = bi[at - 1]; at--; }
+                      bd[at] = d; bi[at] = j;
+                  }
+                  Hit[] r = new Hit[m]; for (int i = 0; i < m; i++) r[i] = new Hit(bi[i], bd[i]);
+                  return r;
+              }
+
+              // ---------- encontrar la carta ----------
+              private static final class Edges { float[] ax, ay; double[] R, C; int W, H; double s; }
+
+              private static Edges edges(Img im, int W) {
+                  double s = (double) W / im.w; int H = (int) Math.round(im.h * s);
+                  float[] g = new float[W * H], c = new float[W * H];
+                  double sx = (double) im.w / W, sy = (double) im.h / H;
+                  int[] gxs = new int[im.w]; for (int x = 0; x < im.w; x++) gxs[x] = Math.min(W - 1, (int) Math.floor(x / sx));
+                  for (int y = 0; y < im.h; y++) {
+                      int gy = Math.min(H - 1, (int) Math.floor(y / sy)) * W, o = y * im.w;
+                      for (int x = 0; x < im.w; x++) { int p = im.px[o + x], q = gy + gxs[x]; g[q] += 0.299 * ((p >> 16) & 255) + 0.587 * ((p >> 8) & 255) + 0.114 * (p & 255); c[q]++; }
+                  }
+                  for (int i = 0; i < g.length; i++) g[i] = c[i] > 0 ? g[i] / c[i] : 0;
+                  float[] ax = new float[W * H], ay = new float[W * H];
+                  for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++) {
+                      int i = y * W + x;
+                      ax[i] = Math.abs((g[i - W + 1] + 2 * g[i + 1] + g[i + W + 1]) - (g[i - W - 1] + 2 * g[i - 1] + g[i + W - 1]));
+                      ay[i] = Math.abs((g[i + W - 1] + 2 * g[i + W] + g[i + W + 1]) - (g[i - W - 1] + 2 * g[i - W] + g[i - W + 1]));
+                  }
+                  float[] mx = new float[W * H], my = new float[W * H];
+                  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+                      int j = y * W + x; float a = ax[j], b = ay[j];
+                      if (x > 0) a = Math.max(a, ax[j - 1]); if (x < W - 1) a = Math.max(a, ax[j + 1]); if (x > 1) a = Math.max(a, ax[j - 2]); if (x < W - 2) a = Math.max(a, ax[j + 2]);
+                      if (y > 0) b = Math.max(b, ay[j - W]); if (y < H - 1) b = Math.max(b, ay[j + W]); if (y > 1) b = Math.max(b, ay[j - 2 * W]); if (y < H - 2) b = Math.max(b, ay[j + 2 * W]);
+                      mx[j] = a; my[j] = b;
+                  }
+                  double[] R = new double[H * (W + 1)], C = new double[W * (H + 1)];
+                  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) R[y * (W + 1) + x + 1] = R[y * (W + 1) + x] + my[y * W + x];
+                  for (int x = 0; x < W; x++) for (int y = 0; y < H; y++) C[x * (H + 1) + y + 1] = C[x * (H + 1) + y] + mx[y * W + x];
+                  Edges e = new Edges(); e.ax = ax; e.ay = ay; e.R = R; e.C = C; e.W = W; e.H = H; e.s = s;
+                  return e;
+              }
+
+              private static int round(double v) { return (int) Math.floor(v + 0.5); }
+
+              /** Producto de los cuatro lados (la raíz cuarta se saca solo cuando hace falta). */
+              private static double rect4(Edges E, int x, int y, int w, int h) {
+                  int W = E.W, H = E.H; if (x < 1 || y < 1 || x + w >= W - 1 || y + h >= H - 1) return 0;
+                  int i0 = round(x + w * 0.08), i1 = round(x + w * 0.92), j0 = round(y + h * 0.08), j1 = round(y + h * 0.92);
+                  double t = (E.R[y * (W + 1) + i1] - E.R[y * (W + 1) + i0]) / (i1 - i0);
+                  double b = (E.R[(y + h) * (W + 1) + i1] - E.R[(y + h) * (W + 1) + i0]) / (i1 - i0);
+                  double l = (E.C[x * (H + 1) + j1] - E.C[x * (H + 1) + j0]) / (j1 - j0);
+                  double r = (E.C[(x + w) * (H + 1) + j1] - E.C[(x + w) * (H + 1) + j0]) / (j1 - j0);
+                  return t * b * l * r;
+              }
+
+              private static double[] fit(double[][] P, int n, boolean nx) {
+                  double sx = 0, sy = 0, sxx = 0, sxy = 0;
+                  for (int i = 0; i < n; i++) { double u = nx ? P[i][1] : P[i][0], v = nx ? P[i][0] : P[i][1]; sx += u; sy += v; sxx += u * u; sxy += u * v; }
+                  double den = n * sxx - sx * sx, m = den != 0 ? (n * sxy - sx * sy) / den : 0;
+                  return new double[]{m, (sy - m * sx) / n};
+              }
+
+              private static double[] fitSide(Edges E, double[][] pts, boolean nx, int reach, int out) {
+                  float[] a = E.ax, b = E.ay; int W = E.W, H = E.H, n = 0; double[][] got = new double[pts.length][];
+                  double[] vals = new double[2 * reach + 1];
+                  for (double[] p : pts) {
+                      double best = -1; int bo = 0;
+                      for (int o = -reach; o <= reach; o++) {
+                          int x = round(p[0] + (nx ? o : 0)), y = round(p[1] + (nx ? 0 : o));
+                          double v = (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) ? 0 : nx ? a[y * W + x] : b[y * W + x];
+                          vals[o + reach] = v; if (v > best) { best = v; bo = o; }
+                      }
+                      if (out != 0 && best > 0) for (int k = 0; k < vals.length; k++) {
+                          int o2 = out > 0 ? reach - k : k - reach, z = o2 + reach; double v2 = vals[z];
+                          if (v2 >= best * 0.2 && v2 >= (z > 0 ? vals[z - 1] : 0) && v2 >= (z < vals.length - 1 ? vals[z + 1] : 0)) { bo = o2; break; }
+                      }
+                      if (best > 0) got[n++] = new double[]{p[0] + (nx ? bo : 0), p[1] + (nx ? 0 : bo)};
+                  }
+                  if (n < 4) return null;
+                  final double[] L = fit(got, n, nx);
+                  double[][] res = new double[n][];
+                  for (int i = 0; i < n; i++) { double u = nx ? got[i][1] : got[i][0], v = nx ? got[i][0] : got[i][1]; res[i] = new double[]{got[i][0], got[i][1], Math.abs(v - (L[0] * u + L[1]))}; }
+                  Arrays.sort(res, (p, q) -> Double.compare(p[2], q[2]));
+                  return fit(res, Math.max(4, (int) Math.ceil(n * 0.75)), nx);
+              }
+
+              private static double[] meet(double[] h, double[] v) { double y = (h[0] * v[1] + h[1]) / (1 - h[0] * v[0]); return new double[]{v[0] * y + v[1], y}; }
+
+              /** Los bordes de carta más probables, el mejor primero. W: ancho al que se busca; minH: la carta más pequeña (parte de la imagen). */
+              Cand[] detect(Img im, int max, int W0, double minH) {
+                  Edges E = edges(im, W0); int W = E.W, H = E.H;
+                  int hMax = Math.min(H - 3, (int) Math.floor((W - 3) / CARD_AR)), hMin = round(Math.min(H, W / CARD_AR) * minH);
+                  double top = 0; double[][] cs = new double[4096][]; int n = 0; double cut = 0;
+                  final double K = 0.45 * 0.45 * 0.45 * 0.45;
+                  for (double arf : new double[]{0.975, 1, 1.025}) for (int h = hMin; h <= hMax; h += 2) {
+                      int w = round(h * CARD_AR * arf), i0 = round(w * 0.08), i1 = round(w * 0.92), j0 = round(h * 0.08), j1 = round(h * 0.92), W1 = W + 1, H1 = H + 1;
+                      double norm = 1.0 / ((double) (i1 - i0) * (i1 - i0) * (j1 - j0) * (j1 - j0)); double[] R = E.R, C = E.C;
+                      for (int y = 1; y + h < H - 1; y += 2) for (int x = 1, rt = y * W1 + 1, rb = (y + h) * W1 + 1, cl = H1 + y, cr = (1 + w) * H1 + y; x + w < W - 1; x += 2, rt += 2, rb += 2, cl += 2 * H1, cr += 2 * H1) {
+                          double tb = (R[rt + i1] - R[rt + i0]) * (R[rb + i1] - R[rb + i0]) * norm;
+                          if (tb == 0) continue;
+                          double sc = tb * (C[cl + j1] - C[cl + j0]) * (C[cr + j1] - C[cr + j0]);
+                          if (sc > cut) { if (n == cs.length) cs = Arrays.copyOf(cs, n * 2); cs[n++] = new double[]{sc, x, y, w, h}; if (sc > top) { top = sc; cut = sc * K; } }
+                      }
+                  }
+                  cs = Arrays.copyOf(cs, n);
+                  Arrays.sort(cs, (a, b) -> Double.compare(b[0], a[0]));
+                  double[][] keep = new double[max * 3][]; int kn = 0;
+                  for (int i = 0; i < n && kn < keep.length; i++) {
+                      double[] c = cs[i]; boolean dup = false;
+                      for (int j = 0; j < kn && !dup; j++) { double[] k = keep[j]; dup = Math.abs(k[1] - c[1]) < k[3] * 0.06 && Math.abs(k[2] - c[2]) < k[4] * 0.06 && Math.abs(k[4] - c[4]) < k[4] * 0.06; }
+                      if (!dup) keep[kn++] = c;
+                  }
+                  for (int i = 0; i < kn; i++) {
+                      double[] k = keep[i], best = k;
+                      for (int dh = -2; dh <= 2; dh++) for (double ar = 0.97; ar <= 1.031; ar += 0.015) {
+                          int h = (int) k[4] + dh, w = round(h * CARD_AR * ar);
+                          for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) { double sc = rect4(E, (int) k[1] + dx, (int) k[2] + dy, w, h); if (sc > best[0]) best = new double[]{sc, k[1] + dx, k[2] + dy, w, h}; }
+                      }
+                      keep[i] = best;
+                  }
+                  keep = Arrays.copyOf(keep, kn);
+                  Arrays.sort(keep, (a, b) -> Double.compare(b[0], a[0]));
+                  Cand[] res = new Cand[Math.min(max, kn) * 3]; int rn = 0;
+                  for (int ki = 0; ki < Math.min(max, kn); ki++) {
+                      double x = keep[ki][1], y = keep[ki][2], w = keep[ki][3], h = keep[ki][4], sc = Math.sqrt(Math.sqrt(keep[ki][0]));
+                      int reach = Math.max(4, round(h * 0.06)), m = 16;
+                      double[][] pt = new double[m][], pb = new double[m][], pl = new double[m][], pr = new double[m][];
+                      for (int i = 0; i < m; i++) { double f = 0.1 + 0.8 * i / (m - 1); pt[i] = new double[]{x + w * f, y}; pb[i] = new double[]{x + w * f, y + h}; pl[i] = new double[]{x, y + h * f}; pr[i] = new double[]{x + w, y + h * f}; }
+                      double[][] first = null;
+                      for (int outer = 0; outer < 2; outer++) {
+                          double[] T = fitSide(E, pt, false, reach, outer == 1 ? -1 : 0), B = fitSide(E, pb, false, reach, outer == 1 ? 1 : 0), L = fitSide(E, pl, true, reach, outer == 1 ? -1 : 0), R = fitSide(E, pr, true, reach, outer == 1 ? 1 : 0);
+                          if (T == null || B == null || L == null || R == null) continue;
+                          double[][] q = {meet(T, L), meet(T, R), meet(B, R), meet(B, L)};
+                          boolean ok = Math.abs((q[3][1] - q[0][1]) - h) < h * 0.15 && Math.abs((q[1][0] - q[0][0]) - w) < w * 0.15;
+                          for (double[] p : q) if (Double.isNaN(p[0]) || Double.isInfinite(p[0]) || Double.isNaN(p[1]) || Double.isInfinite(p[1])) ok = false;
+                          if (!ok) continue;
+                          if (first != null) { boolean same = true; for (int j = 0; j < 4; j++) if (Math.abs(first[j][0] - q[j][0]) + Math.abs(first[j][1] - q[j][1]) >= 2) same = false; if (same) continue; }
+                          first = q; res[rn++] = new Cand(q, sc);
+                      }
+                      res[rn++] = new Cand(new double[][]{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}, sc);
+                  }
+                  res = Arrays.copyOf(res, rn);
+                  for (Cand c : res) { double[][] q = new double[4][]; for (int j = 0; j < 4; j++) q[j] = new double[]{c.q[j][0] / E.s, c.q[j][1] / E.s}; c.q = q; }
+                  return res;
+              }
+
+              /** Coeficientes para enderezar: (u, v) de la carta → punto de la imagen. */
+              static double[] homography(double[][] q) {
+                  double x0 = q[0][0], y0 = q[0][1], x1 = q[1][0], y1 = q[1][1], x2 = q[2][0], y2 = q[2][1], x3 = q[3][0], y3 = q[3][1];
+                  double dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+                  double den = dx1 * dy2 - dx2 * dy1, g = den != 0 ? (sx * dy2 - dx2 * sy) / den : 0, hh = den != 0 ? (dx1 * sy - sx * dy1) / den : 0;
+                  return new double[]{x1 - x0 + g * x1, x3 - x0 + hh * x3, x0, y1 - y0 + g * y1, y3 - y0 + hh * y3, y0, g, hh};
+              }
+
+              // en qué casilla de la miniatura 32×32 cae cada columna y fila de la carta enderezada (104×146)
+              private static final int[] COL = new int[CW], ROW = new int[CH];
+              private static final int ROWS = (int) Math.ceil(CH * Y1);
+              static {
+                  double x0 = CW * 0.04, cw = (CW * 0.96 - x0) / N, y0 = CH * 0.03, ch = (CH * Y1 - y0) / N;
+                  for (int x = 0; x < CW; x++) { int c = (int) Math.floor((x + 0.5 - x0) / cw); COL[x] = x < Math.floor(x0) || x >= Math.ceil(CW * 0.96) || c >= N ? -1 : c; }
+                  for (int y = 0; y < CH; y++) { int c = (int) Math.floor((y + 0.5 - y0) / ch); ROW[y] = y < Math.floor(y0) || y >= ROWS || c >= N ? -1 : c; }
+              }
+
+              /** Redondeo al par, como los Uint8ClampedArray de la web. */
+              private static int even(double v) { int r = (int) (v + 0.5); return r - v == 0.5 && (r & 1) == 1 ? r - 1 : r; }
+
+              /** La huella de lo que hay dentro de q (enderezado a 104×146, como en la web; solo las filas que cuentan). */
+              int[] cut(Img im, double[][] q) {
+                  double[] k = homography(q); double a = k[0], b = k[1], c = k[2], d = k[3], e = k[4], f = k[5], g = k[6], hh = k[7];
+                  int iw = im.w, ih = im.h; int[] s = im.px;
+                  Arrays.fill(s0, 0); Arrays.fill(s1, 0); Arrays.fill(s2, 0); Arrays.fill(cnt, 0);
+                  for (int j = 0; j < ROWS; j++) { if (ROW[j] < 0) continue; double v = (j + 0.5) / CH; int cy = ROW[j] * N; for (int i = 0; i < CW; i++) {
+                      if (COL[i] < 0) continue;
+                      double u = (i + 0.5) / CW, z = 1 / (g * u + hh * v + 1), X = (a * u + b * v + c) * z - 0.5, Y = (d * u + e * v + f) * z - 0.5, fx, fy; int xi, yi;
+                      if (X < 0) { xi = 0; fx = 0; } else { xi = (int) X; fx = X - xi; if (xi >= iw - 1) { xi = iw - 2; fx = 1; } }
+                      if (Y < 0) { yi = 0; fy = 0; } else { yi = (int) Y; fy = Y - yi; if (yi >= ih - 1) { yi = ih - 2; fy = 1; } }
+                      int o = yi * iw + xi, p00 = s[o], p10 = s[o + 1], p01 = s[o + iw], p11 = s[o + iw + 1], t = cy + COL[i];
+                      double w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+                      int r = even(((p00 >> 16) & 255) * w00 + ((p10 >> 16) & 255) * w10 + ((p01 >> 16) & 255) * w01 + ((p11 >> 16) & 255) * w11);
+                      int gr = even(((p00 >> 8) & 255) * w00 + ((p10 >> 8) & 255) * w10 + ((p01 >> 8) & 255) * w01 + ((p11 >> 8) & 255) * w11);
+                      int bl = even((p00 & 255) * w00 + (p10 & 255) * w10 + (p01 & 255) * w01 + (p11 & 255) * w11);
+                      s0[t] += 0.299 * r + 0.587 * gr + 0.114 * bl; s1[t] += bl - (r + gr) / 2.0; s2[t] += r - gr; cnt[t]++;
+                  } }
+                  return finish();
+              }
+
+              static double[][] moveQuad(double[][] q, Move m) {
+                  double cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+                  double hgt = (Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) + Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) / 2;
+                  double ang = Math.atan2((q[1][1] - q[0][1]) + (q[2][1] - q[3][1]), (q[1][0] - q[0][0]) + (q[2][0] - q[3][0]));
+                  double ca = Math.cos(ang), sa = Math.sin(ang), cr = Math.cos(m.r), sr = Math.sin(m.r);
+                  double[][] o = new double[4][];
+                  for (int i = 0; i < 4; i++) {
+                      double x = q[i][0] - cx, y = q[i][1] - cy, u = x * ca + y * sa, v = -x * sa + y * ca;
+                      u *= m.sx; v *= m.sy; x = u * ca - v * sa; y = u * sa + v * ca;
+                      o[i] = new double[]{cx + x * cr - y * sr + m.dx * hgt, cy + x * sr + y * cr + m.dy * hgt};
+                  }
+                  return o;
+              }
+
+              private int near(int[] h, int[] ids, int n) { int b = 999; for (int i = 0; i < n; i++) { int d = dist(db, ids[i] * 8, h); if (d < b) b = d; } return b; }
+
+              private static final double[][] STEPS = {{0.016, 0.02, 0.01}, {0.007, 0.009, 0.004}};
+
+              /** Ajusta el borde hasta que lo de dentro se parezca lo más posible a una de las cartas probables. */
+              private int refine(Img im, double[][] q, int[] ids, int n, Move m0, Move[] out) {
+                  Move m = m0.copy(); int best = near(cut(im, moveQuad(q, m)), ids, n);
+                  for (double[] st : STEPS) {
+                      boolean moved = true; int rounds = 0;
+                      while (moved && rounds++ < 3) {
+                          moved = false;
+                          for (int k = 0; k < 5; k++) {
+                              double step = k < 2 ? st[0] : k < 4 ? st[1] : st[2];
+                              for (int sg = 1; sg >= -1; sg -= 2) {
+                                  Move t = m.copy(); t.add(k, sg * step);
+                                  int sc = near(cut(im, moveQuad(q, t)), ids, n);
+                                  if (sc < best) { best = sc; m = t; moved = true; break; }
+                              }
+                          }
+                      }
+                  }
+                  out[0] = m; return best;
+              }
+
+              private static final class Try { double[][] q; Move m; Hit[] list; }
+
+              /**
+               * Imagen → las cartas más parecidas. last: el borde del fotograma anterior (o null); guide: la guía de la
+               * pantalla (o null). Si la carta sigue donde estaba, no se vuelve a buscar el borde.
+               */
+              Result identify(Img im, double[][] last, double[][] guide, int k, int detW, double minH) {
+                  Result R = new Result();
+                  double[][][] ex = {last, guide};
+                  for (double[][] q : ex) if (q != null) {
+                      int[] h = cut(im, q); Hit[] l = search(h, k);
+                      if (l.length > 0 && l[0].d <= 20) { R.list = l; R.q = q; R.hash = h; R.fast = true; R.seen = q; return R; }
+                  }
+                  Cand[] cs = detect(im, 3, detW, minH);
+                  if (cs.length > 0) R.seen = cs[0].q;
+                  Try[] tries = new Try[24]; int tn = 0, qn = 0;
+                  Move[] starts = {new Move(), new Move(1.09, 1.066)}; // un borde negro perdido sobre fondo oscuro: la carta es así de más grande
+                  for (int i = 0; i < 2 + cs.length && qn < 8; i++) {
+                      double[][] q = i < 2 ? ex[i] : cs[i - 2].q; if (q == null) continue; qn++;
+                      for (Move m : starts) { Hit[] l = search(cut(im, moveQuad(q, m)), 8); if (l.length > 0) { Try t = new Try(); t.q = q; t.m = m; t.list = l; tries[tn++] = t; } }
+                  }
+                  if (tn == 0) return R;
+                  tries = Arrays.copyOf(tries, tn);
+                  Arrays.sort(tries, (a, b) -> a.list[0].d - b.list[0].d);
+                  int[] ids = new int[32]; int n = 0;
+                  for (int i = 0; i < Math.min(4, tn); i++) for (Hit x : tries[i].list) { boolean seen = false; for (int j = 0; j < n; j++) if (ids[j] == x.i) { seen = true; break; } if (!seen) ids[n++] = x.i; }
+                  int bd = 999; double[][] bq = null; Move[] o = new Move[1];
+                  for (int i = 0; i < Math.min(2, tn); i++) {
+                      if (i > 0 && bd <= 24) break;
+                      int d = refine(im, tries[i].q, ids, n, tries[i].m, o);
+                      if (d < bd) { bd = d; bq = moveQuad(tries[i].q, o[0]); }
+                  }
+                  R.q = bq; R.hash = cut(im, bq); R.list = search(R.hash, k);
+                  return R;
+              }
+          }
+          EOF
+          cat > app/src/main/java/es/terreta/tcg/Frame.java <<'EOF'
+          package es.terreta.tcg;
+
+          import java.nio.ByteBuffer;
+          import java.util.ArrayDeque;
+
+          /**
+           * Una imagen de la cámara tal como llega (YUV, sin girar). «Derecha» = como se ve en la pantalla; rot son los
+           * grados que hay que girarla (sentido horario) para ponerla derecha. Solo Java, sin nada de Android.
+           */
+          final class Frame {
+              final int w, h, cw, ch;       // tamaño en el sensor, y el del color (la mitad)
+              final byte[] y, u, v;
+              int rot; long t;
+              private final Pool pool; private int refs;
+
+              private Frame(Pool p, int w, int h) { pool = p; this.w = w; this.h = h; cw = (w + 1) / 2; ch = (h + 1) / 2; y = new byte[w * h]; u = new byte[cw * ch]; v = new byte[cw * ch]; }
+
+              Frame retain() { synchronized (pool) { refs++; } return this; }
+              void release() { synchronized (pool) { if (--refs == 0) pool.back(this); } }
+
+              /** Unas pocas imágenes que se reutilizan (cada una son 4 MB). */
+              static final class Pool {
+                  private final int max; private final ArrayDeque<Frame> free = new ArrayDeque<>(); private int out = 0;
+                  Pool(int max) { this.max = max; }
+                  /** Una imagen libre, ya con un dueño; null si están todas ocupadas. */
+                  synchronized Frame get(int w, int h) {
+                      Frame f = free.poll();
+                      if (f != null && (f.w != w || f.h != h)) { free.clear(); f = null; }
+                      if (f == null) { if (out >= max) return null; f = new Frame(this, w, h); }
+                      out++; f.refs = 1; return f;
+                  }
+                  private void back(Frame f) { out--; free.push(f); }
+                  synchronized int inUse() { return out; }
+              }
+
+              /** Copia un plano de la cámara (las filas y los píxeles pueden venir separados). */
+              static void copyPlane(ByteBuffer src, int rowStride, int pixelStride, int w, int h, byte[] out) {
+                  ByteBuffer b = src.duplicate(); int base = b.position(), lim = b.limit();
+                  if (pixelStride == 1 && rowStride == w) { b.get(out, 0, Math.min(w * h, lim - base)); return; }
+                  byte[] row = pixelStride == 1 ? null : new byte[(w - 1) * pixelStride + 1];
+                  for (int r = 0; r < h; r++) {
+                      int at = base + r * rowStride; if (at >= lim) break;
+                      b.position(at);
+                      if (pixelStride == 1) b.get(out, r * w, Math.min(w, lim - at));
+                      else { int n = Math.min(row.length, lim - at); b.get(row, 0, n); for (int i = 0, o = r * w; i * pixelStride < n; i++) out[o + i] = row[i * pixelStride]; }
+                  }
+              }
+
+              int upW() { return rot % 180 == 0 ? w : h; }
+              int upH() { return rot % 180 == 0 ? h : w; }
+              /** Punto de la imagen derecha → punto del sensor. */
+              private double sx(double X, double Y) { switch (rot) { case 90: return Y; case 180: return w - X; case 270: return w - Y; default: return X; } }
+              private double sy(double X, double Y) { switch (rot) { case 90: return h - X; case 180: return h - Y; case 270: return X; default: return Y; } }
+
+              private static int clamp(int a, int lo, int hi) { return a < lo ? lo : a > hi ? hi : a; }
+
+              /** El trozo (x0, y0, cw, ch) de la imagen derecha, a W píxeles de ancho y en color. */
+              HuellasCore.Img toImg(double x0, double y0, double rw, double rh, int W) {
+                  int H = Math.max(2, (int) Math.round(W * rh / rw));
+                  double kx = W / rw, ky = H / rh;
+                  // cada columna y cada fila del sensor, a qué columna o fila de la salida va
+                  int[] A = new int[w], B = new int[h]; boolean side = rot % 180 != 0;
+                  for (int i = 0; i < w; i++) {
+                      double up = rot == 90 ? i + 0.5 : rot == 180 || rot == 270 ? w - i - 0.5 : i + 0.5;
+                      int o = side ? (int) Math.floor((up - y0) * ky) : (int) Math.floor((up - x0) * kx);
+                      A[i] = o < 0 || o >= (side ? H : W) ? -1 : side ? o * W : o;
+                  }
+                  for (int i = 0; i < h; i++) {
+                      double up = rot == 90 || rot == 180 ? h - i - 0.5 : i + 0.5;
+                      int o = side ? (int) Math.floor((up - x0) * kx) : (int) Math.floor((up - y0) * ky);
+                      B[i] = o < 0 || o >= (side ? W : H) ? -1 : side ? o : o * W;
+                  }
+                  int a0 = 0, a1 = w - 1; while (a0 < w && A[a0] < 0) a0++; while (a1 > a0 && A[a1] < 0) a1--;
+                  int[] sum = new int[W * H], n = new int[W * H];
+                  for (int j = 0; j < h; j++) { int b = B[j]; if (b < 0) continue; int o = j * w; for (int i = a0; i <= a1; i++) { int q = b + A[i]; sum[q] += y[o + i] & 255; n[q]++; } }
+                  int[] px = new int[W * H];
+                  for (int j = 0; j < H; j++) { double Y = y0 + (j + 0.5) / ky; for (int i = 0; i < W; i++) {
+                      double X = x0 + (i + 0.5) / kx; int q = j * W + i, sx = clamp((int) sx(X, Y), 0, w - 1), sy = clamp((int) sy(X, Y), 0, h - 1), c = (sy >> 1) * cw + (sx >> 1);
+                      int l = n[q] > 0 ? (sum[q] + n[q] / 2) / n[q] : y[sy * w + sx] & 255, cb = (u[c] & 255) - 128, cr = (v[c] & 255) - 128;
+                      int r = clamp(l + ((91881 * cr + 32768) >> 16), 0, 255), g = clamp(l - ((22554 * cb + 46802 * cr + 32768) >> 16), 0, 255), bl = clamp(l + ((116130 * cb + 32768) >> 16), 0, 255);
+                      px[q] = r << 16 | g << 8 | bl;
+                  } }
+                  return new HuellasCore.Img(px, W, H);
+              }
+
+              private int lum(double X, double Y) {
+                  double a = sx(X, Y) - 0.5, b = sy(X, Y) - 0.5; int i = (int) Math.floor(a), j = (int) Math.floor(b);
+                  if (i < 0 || j < 0 || i >= w - 1 || j >= h - 1) return y[clamp(j, 0, h - 1) * w + clamp(i, 0, w - 1)] & 255;
+                  int fx = (int) ((a - i) * 256), fy = (int) ((b - j) * 256), o = j * w + i;
+                  return ((((y[o] & 255) * (256 - fx) + (y[o + 1] & 255) * fx) * (256 - fy) + ((y[o + w] & 255) * (256 - fx) + (y[o + w + 1] & 255) * fx) * fy) + 32768) >> 16;
+              }
+
+              /** La franja (u0,v0)–(u1,v1) de la carta que hay dentro de q (en píxeles de la imagen derecha), enderezada y en gris. */
+              void strip(double[][] q, double u0, double v0, double u1, double v1, int W, int H, byte[] out, int at) {
+                  double[] k = HuellasCore.homography(q);
+                  for (int j = 0; j < H; j++) { double vv = v0 + (v1 - v0) * (j + 0.5) / H; for (int i = 0; i < W; i++) {
+                      double uu = u0 + (u1 - u0) * (i + 0.5) / W, z = 1 / (k[6] * uu + k[7] * vv + 1);
+                      out[at + j * W + i] = (byte) lum((k[0] * uu + k[1] * vv + k[2]) * z, (k[3] * uu + k[4] * vv + k[5]) * z);
+                  } }
+              }
+
+              /** Nitidez de una franja en gris: lo marcados que están los detalles finos, sin que cuente el contraste general. */
+              static double sharp(byte[] g, int W, int H) {
+                  double e = 0, s = 0, s2 = 0; int n = 0;
+                  for (int j = 1; j < H - 1; j++) for (int i = 1; i < W - 1; i++) {
+                      int o = j * W + i, c = g[o] & 255, l = 4 * c - (g[o - 1] & 255) - (g[o + 1] & 255) - (g[o - W] & 255) - (g[o + W] & 255);
+                      e += l * l; s += c; s2 += c * c; n++;
+                  }
+                  double var = s2 / n - (s / n) * (s / n);
+                  return e / n / (var + 25);
+              }
+
+              /** Nitidez del centro de la imagen, para saltarse las movidas. */
+              double centre() {
+                  int x0 = w * 3 / 10, x1 = w * 7 / 10, y0 = h * 3 / 10, y1 = h * 7 / 10; long e = 0; int n = 0;
+                  for (int j = y0; j < y1; j += 6) for (int i = x0; i < x1; i += 3) {
+                      int o = j * w + i, c = y[o] & 255, a = 2 * c - (y[o - 2] & 255) - (y[o + 2] & 255), b = 2 * c - (y[o - 2 * w] & 255) - (y[o + 2 * w] & 255);
+                      e += a * a + b * b; n++;
+                  }
+                  return (double) e / n;
+              }
+          }
+          EOF
+          cat > app/src/main/java/es/terreta/tcg/ScanEngine.java <<'EOF'
+          package es.terreta.tcg;
+
+          import java.util.ArrayList;
+          import java.util.Arrays;
+          import java.util.Locale;
+
+          /**
+           * El escáner: mira cada imagen de la cámara, dice a la página qué cartas se parecen, guarda las imágenes más
+           * nítidas de la carta para leer su texto y dice a la cámara dónde medir la luz y enfocar. La página decide qué
+           * carta es y si se añade. Solo Java, sin nada de Android.
+           */
+          final class ScanEngine implements Runnable {
+              interface Out {
+                  /** Resultado de una imagen (JSON para la página). */
+                  void result(String json);
+                  /** Leer el texto de esta hoja y contestar a la página con ese número. */
+                  void read(int token, Sheet s);
+                  /** No hay imagen de esa carta para leer. */
+                  void noRead(int token);
+                  /** Medir la luz (y enfocar, si af) en este punto de la imagen derecha, 0–1. size ≤ 0: volver a lo normal. */
+                  void meter(float x, float y, float size, boolean af);
+              }
+
+              /** Franjas de la carta (nombre, tipo y pie), una debajo de otra y en gris, listas para el lector de texto. */
+              static final class Sheet {
+                  static final int W = 1216, GAP = 24;
+                  static final double U0 = 0.03, U1 = 0.97;
+                  static final double[][] V = {{0.035, 0.115}, {0.55, 0.64}, {0.905, 1.015}};
+                  final int[] top = new int[V.length], hgt = new int[V.length]; final int h; final byte[] px;
+                  Sheet(Frame f, double[][] q) {
+                      double mm = W / ((U1 - U0) * 63); int y = GAP;
+                      for (int i = 0; i < V.length; i++) { top[i] = y; hgt[i] = (int) Math.round((V[i][1] - V[i][0]) * 88 * mm); y += hgt[i] + GAP; }
+                      h = y; px = new byte[W * h]; Arrays.fill(px, (byte) 128);
+                      for (int i = 0; i < V.length; i++) { f.strip(q, U0, V[i][0], U1, V[i][1], W, hgt[i], px, top[i] * W); stretch(top[i] * W, hgt[i] * W); }
+                  }
+                  /** Todo el contraste posible (sin contar el 1 % más claro y más oscuro). */
+                  private void stretch(int at, int n) {
+                      int[] hist = new int[256]; for (int i = 0; i < n; i++) hist[px[at + i] & 255]++;
+                      int lo = 0, hi = 255, c = 0; while (lo < 255 && (c += hist[lo]) < n / 100) lo++; c = 0; while (hi > 0 && (c += hist[hi]) < n / 100) hi--;
+                      if (hi - lo < 12) return;
+                      for (int i = 0; i < n; i++) { int v = ((px[at + i] & 255) - lo) * 255 / (hi - lo); px[at + i] = (byte) (v < 0 ? 0 : v > 255 ? 255 : v); }
+                  }
+                  /** A qué franja pertenece una línea cuya mitad está a esta altura: 0 nombre, 1 tipo, 2 pie. */
+                  int zone(int y) { int best = 0, bd = Integer.MAX_VALUE; for (int i = 0; i < V.length; i++) { int d = Math.abs(y - (top[i] + hgt[i] / 2)); if (d < bd) { bd = d; best = i; } } return best; }
+              }
+
+              /** Lo que pide la página: qué trozo de la imagen se ve y dónde está la guía (partes de ese trozo). */
+              static final class Config { final double x, y, w, h; final double[][] guide; Config(double x, double y, double w, double h, double[][] guide) { this.x = x; this.y = y; this.w = w; this.h = h; this.guide = guide; } }
+
+              private static final class Shot { Frame f; double[][] q; double sharp; int id; long t; boolean used; }
+              private static final class Ask { int token; int[] ids; long until; }
+
+              static final int ACCEPT = 44;
+              final HuellasCore core = new HuellasCore();
+              private final Out out;
+              private final Object lock = new Object();
+              private Frame next; private boolean stop = false; private Config cfg;
+              private final ArrayList<Ask> asks = new ArrayList<>();
+              private int[] newDb; private String newId = ""; private String dbId = "";
+              // solo en el hilo del escáner
+              private final ArrayList<Shot> shots = new ArrayList<>();
+              private double[][] last; private long lastAt; private int n = 0, skipped = 0, sameFast = 0, lastId = -1; private double peak = 0, fps = 0; private long prevDone = 0;
+              private double[][] seen; private long seenSince, lastMeter = 0, lastAf = 0; private int afTries = 0; private double mx = -1, my = -1; private boolean metered = false;
+              private volatile long hold = 0;
+
+              ScanEngine(Out out) { this.out = out; }
+
+              /** id: qué versión de las huellas es (la página la comprueba, los números de carta cambian con ella). */
+              void setDb(int[] words, String id) { synchronized (lock) { newDb = words; newId = id; lock.notifyAll(); } }
+              /** null: no mirar las imágenes (la página no está en el escáner). */
+              void configure(Config c) { synchronized (lock) { cfg = c; if (c == null && next != null) { next.release(); next = null; } lock.notifyAll(); } }
+              /** La persona ha tocado para enfocar: no cambiarlo en unos segundos. */
+              void holdFocus(long now) { hold = now + 4000; }
+              void close() { synchronized (lock) { stop = true; if (next != null) { next.release(); next = null; } lock.notifyAll(); } }
+              /** La última imagen (las que no da tiempo a mirar se saltan). */
+              void offer(Frame f) { synchronized (lock) { if (stop || cfg == null) return; if (next != null) next.release(); next = f.retain(); lock.notifyAll(); } }
+              /** Leer el texto de la carta que se parece a una de estas huellas: de la imagen más nítida que haya, o de la próxima. */
+              void askRead(int token, int[] ids, long now) { Ask a = new Ask(); a.token = token; a.ids = ids; a.until = now + 700; synchronized (lock) { asks.add(a); lock.notifyAll(); } }
+
+              @Override public void run() {
+                  while (true) {
+                      Frame f; Config c;
+                      synchronized (lock) {
+                          while (!stop && next == null && asks.isEmpty() && newDb == null) { try { lock.wait(500); } catch (InterruptedException e) { stop = true; } if (next == null && asks.isEmpty() && newDb == null) break; }
+                          if (stop) break;
+                          if (newDb != null) { core.setDb(newDb); dbId = newId; newDb = null; last = null; dropShots(-1, Long.MAX_VALUE); }
+                          f = next; next = null; c = cfg;
+                      }
+                      long now = now();
+                      try { if (f != null && c != null) process(f, c, now); } catch (RuntimeException e) { /* una imagen rara: la siguiente llega enseguida */ }
+                      finally { if (f != null) f.release(); }
+                      serve(now());
+                      if (c == null) dropShots(-1, Long.MAX_VALUE);
+                      if (sameFast > 8) { try { Thread.sleep(70); } catch (InterruptedException e) { break; } } // la misma carta quieta: sin prisa (batería)
+                  }
+                  dropShots(-1, Long.MAX_VALUE);
+              }
+
+              static long now() { return System.nanoTime() / 1000000L; }
+
+              private static double[][] scale(double[][] q, double ax, double ay, double bx, double by) { double[][] r = new double[4][]; for (int i = 0; i < 4; i++) r[i] = new double[]{q[i][0] * ax + bx, q[i][1] * ay + by}; return r; }
+
+              void process(Frame f, Config c, long t0) {
+                  if (core.db.length == 0) return;
+                  // una imagen movida (bastante menos nítida que las de hace un momento): se salta, como mucho tres seguidas
+                  double cs = f.centre(); peak = Math.max(peak * 0.94, cs);
+                  if (cs < peak * 0.35 && skipped < 3) { skipped++; return; }
+                  skipped = 0; n++;
+                  int uw = f.upW(), uh = f.upH(); double x = c.x * uw, y = c.y * uh, w = c.w * uw, h = c.h * uh;
+                  if (last != null && t0 - lastAt > 3000) last = null;
+                  boolean far = last == null && (n & 1) == 0; // sin carta a la vista: una de cada dos imágenes se busca más pequeña
+                  int W = (int) Math.min(far ? 720 : 600, Math.round(w));
+                  HuellasCore.Img im = f.toImg(x, y, w, h, W);
+                  HuellasCore.Result r = core.identify(im, last == null ? null : scale(last, im.w, im.h, 0, 0), c.guide == null ? null : scale(c.guide, im.w, im.h, 0, 0), 24, far ? 240 : 200, far ? 0.18 : 0.3);
+                  long t1 = now();
+                  boolean hit = r.list.length > 0 && r.list[0].d <= ACCEPT;
+                  double[][] q = r.q == null ? null : scale(r.q, 1.0 / im.w, 1.0 / im.h, 0, 0);
+                  int id = hit ? r.list[0].i : -1;
+                  sameFast = hit && r.fast && id == lastId ? sameFast + 1 : 0; lastId = id;
+                  if (hit) { last = q; lastAt = t0; addShot(f, scale(q, w, h, x, y), id, t0); }
+                  if (prevDone > 0) { double inst = 1000.0 / Math.max(1, t1 - prevDone); fps = fps == 0 ? inst : fps * 0.85 + inst * 0.15; } prevDone = t1;
+                  out.result(json(r, q, t1 - t0, t1 - f.t));
+                  aim(hit, q, r.seen == null ? null : scale(r.seen, 1.0 / im.w, 1.0 / im.h, 0, 0), c, t1);
+              }
+
+              private String json(HuellasCore.Result r, double[][] q, long ms, long age) {
+                  StringBuilder s = new StringBuilder(600).append("{\"db\":\"").append(dbId).append("\",\"list\":[");
+                  for (int i = 0; i < r.list.length; i++) s.append(i > 0 ? "," : "").append('[').append(r.list[i].i).append(',').append(r.list[i].d).append(']');
+                  s.append("],\"q\":");
+                  if (q == null) s.append("null"); else { s.append('['); for (int i = 0; i < 4; i++) s.append(String.format(Locale.US, "%s[%.4f,%.4f]", i > 0 ? "," : "", q[i][0], q[i][1])); s.append(']'); }
+                  s.append(",\"h\":["); if (r.hash != null) for (int i = 0; i < 8; i++) s.append(i > 0 ? "," : "").append(r.hash[i] & 0xFFFFFFFFL);
+                  return s.append(String.format(Locale.US, "],\"ms\":%d,\"age\":%d,\"fps\":%.1f}", ms, age, fps)).toString();
+              }
+
+              // ---------- imágenes para leer el texto ----------
+              private final byte[] probe = new byte[400 * 42];
+
+              private void addShot(Frame f, double[][] q, int id, long t) {
+                  dropShots(id, t - 2500);
+                  f.strip(q, 0.05, 0.92, 0.6, 0.98, 400, 42, probe, 0); // el pie de la carta, a buen tamaño
+                  double s = Frame.sharp(probe, 400, 42);
+                  if (shots.size() >= 3) {
+                      Shot worst = shots.get(0); for (Shot z : shots) if ((z.used ? -1 : z.sharp) < (worst.used ? -1 : worst.sharp)) worst = z;
+                      if (!worst.used && worst.sharp >= s) return;
+                      shots.remove(worst); worst.f.release();
+                  }
+                  Shot z = new Shot(); z.f = f.retain(); z.q = q; z.id = id; z.sharp = s; z.t = t; shots.add(z);
+              }
+
+              private final int[] alias = {-1, -1}; // la misma carta puede salir con dos huellas casi iguales (reimpresiones)
+
+              private void dropShots(int id, long before) {
+                  if (id >= 0 && id != alias[0] && id != alias[1]) { alias[1] = alias[0]; alias[0] = id; }
+                  for (int i = shots.size() - 1; i >= 0; i--) { Shot z = shots.get(i); if (z.t < before || (id >= 0 && z.id != alias[0] && z.id != alias[1])) { shots.remove(i); z.f.release(); } }
+              }
+
+              void serve(long now) {
+                  while (true) {
+                      Ask a = null; Shot best = null; boolean late = false;
+                      synchronized (lock) {
+                          for (Ask z : asks) {
+                              Shot b = null; for (Shot s : shots) if (!s.used && has(z.ids, s.id) && (b == null || s.sharp > b.sharp)) b = s;
+                              if (b != null || now > z.until) { a = z; best = b; late = b == null; break; }
+                          }
+                          if (a == null) return;
+                          asks.remove(a);
+                      }
+                      if (late) { out.noRead(a.token); continue; }
+                      best.used = true;
+                      out.read(a.token, new Sheet(best.f, best.q));
+                  }
+              }
+
+              private static boolean has(int[] a, int v) { for (int x : a) if (x == v) return true; return false; }
+
+              // ---------- luz y enfoque ----------
+              private void aim(boolean hit, double[][] q, double[][] rect, Config c, long now) {
+                  if (now < hold) { mx = -1; return; }
+                  if (hit) {
+                      afTries = 0; seen = null;
+                      double[] p = mid(q, c); double size = Math.max(0.1, Math.min(0.4, c.w * (q[1][0] - q[0][0]) * 0.6));
+                      if (now - lastMeter > 1200 && (mx < 0 || Math.hypot(p[0] - mx, p[1] - my) > 0.1)) { out.meter((float) p[0], (float) p[1], (float) size, false); lastMeter = now; mx = p[0]; my = p[1]; metered = true; }
+                      return;
+                  }
+                  // algo con forma de carta, quieto, que no se reconoce: puede estar desenfocado o quemado
+                  if (rect != null) {
+                      if (seen == null || Math.hypot(rect[0][0] - seen[0][0], rect[0][1] - seen[0][1]) + Math.hypot(rect[2][0] - seen[2][0], rect[2][1] - seen[2][1]) > 0.08) { seen = rect; seenSince = now; }
+                      else if (now - seenSince > 900 && now - lastAf > 2500 && afTries < 2) {
+                          double[] p = mid(rect, c); out.meter((float) p[0], (float) p[1], 0.25f, true); lastAf = lastMeter = now; afTries++; mx = -1; metered = true; return;
+                      }
+                  }
+                  if (seen != null && now - seenSince < 100 && now - lastAf > 6000) afTries = 0; // ha cambiado lo que se ve
+                  if (metered && now - lastAt > 5000 && now - lastMeter > 5000) { out.meter(0, 0, 0, false); metered = false; mx = -1; }
+              }
+
+              private static double[] mid(double[][] q, Config c) { double x = 0, y = 0; for (double[] p : q) { x += p[0] / 4; y += p[1] / 4; } return new double[]{Math.max(0, Math.min(1, c.x + x * c.w)), Math.max(0, Math.min(1, c.y + y * c.h))}; }
+          }
+          EOF
           cat > app/src/main/java/es/terreta/tcg/MainActivity.java <<'EOF'
           package es.terreta.tcg;
 
@@ -186,7 +871,9 @@ jobs:
           import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.graphics.Bitmap;
+          import android.graphics.Color;
           import android.graphics.Matrix;
+          import android.graphics.Rect;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
@@ -195,6 +882,8 @@ jobs:
           import android.provider.MediaStore;
           import android.util.Base64;
           import android.util.Size;
+          import android.view.View;
+          import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
           import android.webkit.ServiceWorkerClient;
@@ -206,6 +895,7 @@ jobs:
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
           import android.widget.Toast;
 
           import androidx.activity.ComponentActivity;
@@ -218,31 +908,44 @@ jobs:
           import androidx.camera.core.ImageAnalysis;
           import androidx.camera.core.ImageProxy;
           import androidx.camera.core.MeteringPoint;
+          import androidx.camera.core.Preview;
           import androidx.camera.core.SurfaceOrientedMeteringPointFactory;
           import androidx.camera.core.ZoomState;
           import androidx.camera.core.resolutionselector.AspectRatioStrategy;
           import androidx.camera.core.resolutionselector.ResolutionSelector;
           import androidx.camera.core.resolutionselector.ResolutionStrategy;
           import androidx.camera.lifecycle.ProcessCameraProvider;
+          import androidx.camera.view.PreviewView;
           import androidx.core.content.ContextCompat;
           import androidx.core.content.FileProvider;
           import androidx.lifecycle.LiveData;
           import androidx.lifecycle.Observer;
 
           import com.google.common.util.concurrent.ListenableFuture;
+          import com.google.mlkit.vision.common.InputImage;
+          import com.google.mlkit.vision.text.Text;
+          import com.google.mlkit.vision.text.TextRecognition;
+          import com.google.mlkit.vision.text.TextRecognizer;
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
+          import org.json.JSONArray;
           import org.json.JSONObject;
 
           import java.io.ByteArrayInputStream;
           import java.io.ByteArrayOutputStream;
+          import java.io.DataInputStream;
           import java.io.File;
+          import java.io.FileInputStream;
           import java.io.FileOutputStream;
           import java.io.OutputStream;
+          import java.nio.ByteBuffer;
+          import java.nio.ByteOrder;
           import java.util.HashMap;
           import java.util.Locale;
           import java.util.Map;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
+          import java.util.concurrent.RejectedExecutionException;
           import java.util.concurrent.TimeUnit;
           import java.util.concurrent.atomic.AtomicReference;
 
@@ -250,6 +953,8 @@ jobs:
            * Terreta TCG para Android: la web dentro de la app, con la cámara del propio móvil.
            * La página pide la cámara con TerretaNative.camStart(); la app la abre (con todo su zoom, también el
            * gran angular) y deja la última imagen en https://camara.terreta.invalid/frame.jpg, que la página lee.
+           * Con TerretaNative.scanOpen() además reconoce las cartas aquí mismo (ScanEngine) y solo manda a la página
+           * qué carta ve y qué texto lee; a pantalla completa, la cámara se ve directamente detrás de la página.
            */
           public class MainActivity extends ComponentActivity {
               static final String HOME = "https://magicterreta.github.io/vault-mtg/";
@@ -257,6 +962,16 @@ jobs:
               static final String CAM_HOST = "camara.terreta.invalid";
 
               private WebView web;
+              private PreviewView preview;
+              private volatile ScanEngine engine;
+              private TextRecognizer reader;
+              private ExecutorService showExec;
+              private final Frame.Pool pool = new Frame.Pool(9);
+              private final AtomicReference<Frame> toShow = new AtomicReference<>();
+              private boolean scanMode = false;          // reconocer en la app (si no, solo imágenes para la página)
+              private volatile boolean sizeSent = false;
+              private volatile boolean under = false;    // la cámara se ve detrás de la página
+              private float zoom = -1; private boolean torch = false;
               private ValueCallback<Uri[]> fileCallback;
               private PermissionRequest webPermission;
               private boolean camWanted = false;
@@ -291,7 +1006,7 @@ jobs:
                           }
                           if (camWanted) {
                               if (ok) bindCamera();
-                              else { camWanted = false; camState("{\"ok\":false,\"error\":\"sin permiso para usar la cámara\"}"); }
+                              else { stopCam(); camState("{\"ok\":false,\"error\":\"sin permiso para usar la cámara\"}"); }
                           }
                       });
 
@@ -303,7 +1018,15 @@ jobs:
                   WebView.setWebContentsDebuggingEnabled(true);
                   web = new WebView(this);
                   web.setBackgroundColor(0xFFF6F2EA);
-                  setContentView(web);
+                  preview = new PreviewView(this);
+                  preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
+                  preview.setScaleType(PreviewView.ScaleType.FILL_CENTER);
+                  preview.setVisibility(View.GONE);
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(0xFF0D0B12);
+                  root.addView(preview, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                  root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                  setContentView(root);
 
                   WebSettings ws = web.getSettings();
                   ws.setJavaScriptEnabled(true);
@@ -318,6 +1041,7 @@ jobs:
                   web.setWebViewClient(new WebViewClient() {
                       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return intercept(r.getUrl()); }
                       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return openOutside(r.getUrl()); }
+                      @Override public void onPageStarted(WebView v, String url, Bitmap icon) { if (camWanted) stopCam(); } // la página se recarga: la cámara no se queda encendida
                   });
                   ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
                       @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) { return intercept(r.getUrl()); }
@@ -342,7 +1066,10 @@ jobs:
 
               @Override
               protected void onDestroy() {
+                  if (engine != null) engine.close();
                   if (camExec != null) camExec.shutdown();
+                  if (showExec != null) showExec.shutdown();
+                  if (reader != null) reader.close();
                   if (web != null) web.destroy();
                   super.onDestroy();
               }
@@ -404,8 +1131,18 @@ jobs:
                   runOnUiThread(() -> web.evaluateJavascript("window.__terretaCam&&window.__terretaCam.onState(" + json + ")", null));
               }
 
-              private void startCam() {
+              /** Una llamada a la página: window.__terretaCam.fn(json). */
+              private void tell(final String fn, final String json) {
+                  runOnUiThread(() -> web.evaluateJavascript("window.__terretaCam&&window.__terretaCam." + fn + "&&window.__terretaCam." + fn + "(" + json + ")", null));
+              }
+
+              private void startCam(boolean scan, boolean behind) {
                   camWanted = true;
+                  scanMode = scan;
+                  zoom = -1; torch = false; sizeSent = false;
+                  if (scan) startEngine();
+                  showBehind(scan && behind);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                       askCamera.launch(Manifest.permission.CAMERA);
                       return;
@@ -424,27 +1161,239 @@ jobs:
                                   .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                                   .setResolutionStrategy(new ResolutionStrategy(new Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                                   .build();
+                          provider.unbindAll();
+                          if (scanMode) {
+                              try { bindScan(new Size(1920, 1440)); } catch (IllegalArgumentException e) { provider.unbindAll(); bindScan(new Size(1280, 960)); }
+                              opened();
+                              return;
+                          }
                           ImageAnalysis analysis = new ImageAnalysis.Builder()
                                   .setResolutionSelector(rs)
                                   .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                   .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                                   .build();
                           analysis.setAnalyzer(camExec, this::onFrame);
-                          provider.unbindAll();
                           camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis);
-                          final Camera cam = camera;
-                          final LiveData<ZoomState> ld = cam.getCameraInfo().getZoomState();
-                          ld.observe(this, new Observer<ZoomState>() {
-                              @Override public void onChanged(ZoomState zs) {
-                                  ld.removeObserver(this);
-                                  camState(String.format(Locale.US, "{\"ok\":true,\"minZoom\":%.3f,\"maxZoom\":%.3f,\"zoom\":%.3f,\"torch\":%s}",
-                                          zs.getMinZoomRatio(), zs.getMaxZoomRatio(), zs.getZoomRatio(), cam.getCameraInfo().hasFlashUnit() ? "true" : "false"));
-                              }
-                          });
+                          opened();
                       } catch (Exception e) {
                           camState("{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
                       }
                   }, ContextCompat.getMainExecutor(this));
+              }
+
+              /** La cámara ya está: su zoom y su luz como estaban, y a la página, lo que permite. */
+              private void opened() {
+                  final Camera cam = camera;
+                  final LiveData<ZoomState> ld = cam.getCameraInfo().getZoomState();
+                  ld.observe(this, new Observer<ZoomState>() {
+                      @Override public void onChanged(ZoomState zs) {
+                          ld.removeObserver(this);
+                          camState(String.format(Locale.US, "{\"ok\":true,\"minZoom\":%.3f,\"maxZoom\":%.3f,\"zoom\":%.3f,\"torch\":%s}",
+                                  zs.getMinZoomRatio(), zs.getMaxZoomRatio(), zs.getZoomRatio(), cam.getCameraInfo().hasFlashUnit() ? "true" : "false"));
+                      }
+                  });
+                  if (zoom > 0) cam.getCameraControl().setZoomRatio(zoom);
+                  if (torch && cam.getCameraInfo().hasFlashUnit()) cam.getCameraControl().enableTorch(true);
+              }
+
+              // ---------- reconocer en la app ----------
+              private void bindScan(Size size) {
+                  ResolutionSelector rs = new ResolutionSelector.Builder()
+                          .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                          .setResolutionStrategy(new ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                          .build();
+                  ImageAnalysis analysis = new ImageAnalysis.Builder()
+                          .setResolutionSelector(rs)
+                          .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                          .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                          .build();
+                  analysis.setAnalyzer(camExec, this::onYuv);
+                  if (under) {
+                      Preview pv = new Preview.Builder()
+                              .setResolutionSelector(new ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build())
+                              .build();
+                      pv.setSurfaceProvider(preview.getSurfaceProvider());
+                      camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, analysis);
+                  } else {
+                      camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis);
+                  }
+              }
+
+              /** Cada imagen de la cámara: se copia (la cámara sigue) y pasa al escáner; si no se ve detrás, también a la página. */
+              private void onYuv(ImageProxy img) {
+                  Frame f = null;
+                  try {
+                      f = pool.get(img.getWidth(), img.getHeight());
+                      if (f == null) return;
+                      f.rot = img.getImageInfo().getRotationDegrees();
+                      rotation = f.rot;
+                      f.t = ScanEngine.now();
+                      ImageProxy.PlaneProxy[] p = img.getPlanes();
+                      Frame.copyPlane(p[0].getBuffer(), p[0].getRowStride(), p[0].getPixelStride(), f.w, f.h, f.y);
+                      Frame.copyPlane(p[1].getBuffer(), p[1].getRowStride(), p[1].getPixelStride(), f.cw, f.ch, f.u);
+                      Frame.copyPlane(p[2].getBuffer(), p[2].getRowStride(), p[2].getPixelStride(), f.cw, f.ch, f.v);
+                  } catch (RuntimeException e) {
+                      if (f != null) f.release();
+                      f = null;
+                  } finally {
+                      img.close();
+                  }
+                  if (f == null) return;
+                  if (!sizeSent) { sizeSent = true; tell("onSize", "{\"w\":" + f.upW() + ",\"h\":" + f.upH() + "}"); } // la página necesita saber cómo es la imagen
+                  ScanEngine e1 = engine;
+                  if (e1 != null) e1.offer(f);
+                  if (!under && showExec != null && f.t - lastFrame >= 40) {
+                      lastFrame = f.t;
+                      Frame old = toShow.getAndSet(f.retain());
+                      if (old != null) old.release();
+                      try { showExec.execute(this::showFrame); } catch (RejectedExecutionException e) { /* la app se está cerrando */ }
+                  }
+                  f.release();
+              }
+
+              /** La imagen que enseña la página cuando la cámara no está detrás. */
+              private void showFrame() {
+                  Frame f = toShow.getAndSet(null);
+                  if (f == null) return;
+                  try {
+                      HuellasCore.Img im = f.toImg(0, 0, f.upW(), f.upH(), 720);
+                      for (int i = 0; i < im.px.length; i++) im.px[i] |= 0xFF000000;
+                      Bitmap b = Bitmap.createBitmap(im.px, im.w, im.h, Bitmap.Config.ARGB_8888);
+                      ByteArrayOutputStream out = new ByteArrayOutputStream(160 * 1024);
+                      b.compress(Bitmap.CompressFormat.JPEG, 80, out);
+                      b.recycle();
+                      if (camWanted) frame.set(out.toByteArray());
+                  } catch (RuntimeException e) {
+                      // una imagen perdida: la siguiente llega enseguida
+                  } finally {
+                      f.release();
+                  }
+              }
+
+              private void startEngine() {
+                  if (showExec == null) showExec = Executors.newSingleThreadExecutor();
+                  if (reader == null) {
+                      reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                      reader.process(InputImage.fromBitmap(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888), 0)); // que esté listo para la primera carta
+                  }
+                  if (engine != null) return;
+                  engine = new ScanEngine(new ScanEngine.Out() {
+                      @Override public void result(String json) { tell("onScan", json); }
+                      @Override public void read(int token, ScanEngine.Sheet s) { readText(token, s); }
+                      @Override public void noRead(int token) { tell("onRead", "{\"token\":" + token + ",\"none\":true}"); }
+                      @Override public void meter(final float x, final float y, final float size, final boolean af) { runOnUiThread(() -> aim(x, y, size, af)); }
+                  });
+                  if (dbWords != null) engine.setDb(dbWords, dbId);
+                  Thread t = new Thread(engine, "escaner");
+                  t.setPriority(Thread.NORM_PRIORITY + 1);
+                  t.start();
+              }
+
+              /** Lee el nombre, el tipo y el pie de la carta, en el propio móvil. */
+              private void readText(final int token, final ScanEngine.Sheet s) {
+                  final long t0 = ScanEngine.now();
+                  int[] px = new int[s.px.length];
+                  for (int i = 0; i < px.length; i++) { int g = s.px[i] & 255; px[i] = 0xFF000000 | g << 16 | g << 8 | g; }
+                  Bitmap b = Bitmap.createBitmap(px, ScanEngine.Sheet.W, s.h, Bitmap.Config.ARGB_8888);
+                  reader.process(InputImage.fromBitmap(b, 0))
+                          .addOnSuccessListener(text -> {
+                              try {
+                                  JSONArray lines = new JSONArray();
+                                  for (Text.TextBlock k : text.getTextBlocks()) for (Text.Line l : k.getLines()) {
+                                      Rect r = l.getBoundingBox();
+                                      if (r == null) continue;
+                                      lines.put(new JSONObject().put("t", l.getText()).put("z", s.zone(r.centerY())).put("y", r.centerY()).put("x", r.left));
+                                  }
+                                  tell("onRead", new JSONObject().put("token", token).put("lines", lines).put("ms", ScanEngine.now() - t0).toString());
+                              } catch (Exception e) {
+                                  tell("onRead", "{\"token\":" + token + ",\"none\":true}");
+                              }
+                          })
+                          .addOnFailureListener(e -> tell("onRead", "{\"token\":" + token + ",\"none\":true}"));
+              }
+
+              /** La luz (y el enfoque, si af) medidos en la carta. */
+              private void aim(float x, float y, float size, boolean af) {
+                  if (camera == null) return;
+                  if (size <= 0) { camera.getCameraControl().cancelFocusAndMetering(); return; }
+                  MeteringPoint p = point(x, y, size);
+                  FocusMeteringAction.Builder b = new FocusMeteringAction.Builder(p, af ? FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE : FocusMeteringAction.FLAG_AE);
+                  if (af) b.setAutoCancelDuration(2, TimeUnit.SECONDS); else b.disableAutoCancel();
+                  camera.getCameraControl().startFocusAndMetering(b.build());
+              }
+
+              /** La cámara detrás de la página (transparente) o no. */
+              private void showBehind(boolean on) {
+                  under = on;
+                  preview.setVisibility(on ? View.VISIBLE : View.GONE);
+                  web.setBackgroundColor(on ? Color.TRANSPARENT : 0xFFF6F2EA);
+                  if (on) frame.set(null);
+              }
+
+              // las huellas de las cartas: la página las pasa una vez y se guardan aquí
+              private volatile int[] dbWords; private volatile String dbId = "";
+              private ByteArrayOutputStream dbParts;
+
+              private File dbFile() { return new File(getFilesDir(), "huellas.bin"); }
+
+              private synchronized boolean hasDb(String id) {
+                  if (id.equals(dbId) && dbWords != null) return true;
+                  if (!id.equals(getPreferences(MODE_PRIVATE).getString("huellas", ""))) return false;
+                  try (DataInputStream in = new DataInputStream(new FileInputStream(dbFile()))) {
+                      byte[] b = new byte[(int) dbFile().length()];
+                      in.readFully(b);
+                      useDb(id, b);
+                      return true;
+                  } catch (Exception e) { return false; }
+              }
+
+              private void useDb(String id, byte[] b) {
+                  int[] w = new int[b.length / 4];
+                  ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(w);
+                  dbWords = w; dbId = id;
+                  ScanEngine e = engine;
+                  if (e != null) e.setDb(w, id);
+              }
+
+              private synchronized void dbPart(String id, String b64, boolean first, boolean last) {
+                  try {
+                      if (first) dbParts = new ByteArrayOutputStream(4 * 1024 * 1024);
+                      if (dbParts == null) return;
+                      dbParts.write(Base64.decode(b64, Base64.DEFAULT));
+                      if (!last) return;
+                      byte[] b = dbParts.toByteArray();
+                      dbParts = null;
+                      getPreferences(MODE_PRIVATE).edit().remove("huellas").commit();
+                      try (OutputStream os = new FileOutputStream(dbFile())) { os.write(b); }
+                      getPreferences(MODE_PRIVATE).edit().putString("huellas", id).apply();
+                      useDb(id, b);
+                  } catch (Exception e) {
+                      dbParts = null;
+                  }
+              }
+
+              private void scanConfig(String json) {
+                  ScanEngine e = engine;
+                  if (e == null) return;
+                  try {
+                      if (json == null || json.isEmpty()) { e.configure(null); return; }
+                      JSONObject o = new JSONObject(json);
+                      double[][] g = null;
+                      JSONArray q = o.optJSONArray("guide");
+                      if (q != null && q.length() == 4) { g = new double[4][]; for (int i = 0; i < 4; i++) g[i] = new double[]{q.getJSONArray(i).getDouble(0), q.getJSONArray(i).getDouble(1)}; }
+                      e.configure(new ScanEngine.Config(o.getDouble("x"), o.getDouble("y"), o.getDouble("w"), o.getDouble("h"), g));
+                  } catch (Exception x) {
+                      e.configure(null);
+                  }
+              }
+
+              private void askRead(int token, String csv) {
+                  ScanEngine e = engine;
+                  if (e == null) { tell("onRead", "{\"token\":" + token + ",\"none\":true}"); return; }
+                  String[] p = csv.split(",");
+                  int[] ids = new int[p.length];
+                  for (int i = 0; i < p.length; i++) ids[i] = Integer.parseInt(p[i].trim());
+                  e.askRead(token, ids, ScanEngine.now());
               }
 
               /** Cada imagen de la cámara (unas 25 por segundo como mucho): derecha y en JPEG. */
@@ -476,14 +1425,15 @@ jobs:
 
               private void stopCam() {
                   camWanted = false;
+                  getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  if (engine != null) { engine.close(); engine = null; }
+                  showBehind(false);
                   if (provider != null) provider.unbindAll();
                   camera = null;
                   frame.set(null);
               }
 
-              /** Enfocar en un punto de la imagen (0–1, tal como se ve, derecha). */
-              private void focus(float x, float y) {
-                  if (camera == null) return;
+              private MeteringPoint point(float x, float y, float size) {
                   float sx, sy;
                   switch (rotation) {
                       case 90: sx = y; sy = 1f - x; break;
@@ -491,7 +1441,14 @@ jobs:
                       case 270: sx = 1f - y; sy = x; break;
                       default: sx = x; sy = y;
                   }
-                  MeteringPoint p = new SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(sx, sy);
+                  return new SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(sx, sy, size);
+              }
+
+              /** Enfocar en un punto de la imagen (0–1, tal como se ve, derecha). */
+              private void focus(float x, float y) {
+                  if (camera == null) return;
+                  if (engine != null) engine.holdFocus(ScanEngine.now());
+                  MeteringPoint p = point(x, y, 0.15f);
                   camera.getCameraControl().startFocusAndMetering(
                           new FocusMeteringAction.Builder(p, FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE).setAutoCancelDuration(3, TimeUnit.SECONDS).build());
               }
@@ -559,11 +1516,18 @@ jobs:
               public class Bridge {
                   @JavascriptInterface public String version() { return appVersion(); }
                   @JavascriptInterface public void exitApp() { runOnUiThread(MainActivity.this::finish); }
-                  @JavascriptInterface public void camStart() { runOnUiThread(MainActivity.this::startCam); }
+                  @JavascriptInterface public void camStart() { runOnUiThread(() -> startCam(false, false)); }
                   @JavascriptInterface public void camStop() { runOnUiThread(MainActivity.this::stopCam); }
-                  @JavascriptInterface public void camZoom(final float z) { runOnUiThread(() -> { if (camera != null) camera.getCameraControl().setZoomRatio(z); }); }
-                  @JavascriptInterface public void camTorch(final boolean on) { runOnUiThread(() -> { if (camera != null && camera.getCameraInfo().hasFlashUnit()) camera.getCameraControl().enableTorch(on); }); }
+                  @JavascriptInterface public void camZoom(final float z) { runOnUiThread(() -> { zoom = z; if (camera != null) camera.getCameraControl().setZoomRatio(z); }); }
+                  @JavascriptInterface public void camTorch(final boolean on) { runOnUiThread(() -> { torch = on; if (camera != null && camera.getCameraInfo().hasFlashUnit()) camera.getCameraControl().enableTorch(on); }); }
                   @JavascriptInterface public void camFocus(final float x, final float y) { runOnUiThread(() -> focus(x, y)); }
+                  /** Cámara + reconocimiento en la app. behind: la cámara se ve detrás de la página. */
+                  @JavascriptInterface public void scanOpen(final boolean behind) { runOnUiThread(() -> startCam(true, behind)); }
+                  @JavascriptInterface public void scanBehind(final boolean on) { runOnUiThread(() -> { if (!scanMode || !camWanted || on == under) return; showBehind(on); if (provider != null && camera != null) bindCamera(); }); }
+                  @JavascriptInterface public void scanConfig(String json) { MainActivity.this.scanConfig(json); }
+                  @JavascriptInterface public boolean scanHasDb(String id) { return hasDb(id); }
+                  @JavascriptInterface public void scanDbPart(String id, String b64, boolean first, boolean last) { dbPart(id, b64, first, last); }
+                  @JavascriptInterface public void scanRead(int token, String ids) { askRead(token, ids); }
                   @JavascriptInterface public void saveFile(String name, String mime, String b64) { saveDownload(name, mime, b64); }
                   @JavascriptInterface public void shareFile(String name, String mime, String b64, String text) { sendFile(name, mime, b64, text); }
                   @JavascriptInterface public void shareText(String title, String text) { sendText(title, text); }
@@ -601,5 +1565,5 @@ jobs:
         run: |
           gh release delete app-android --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create app-android terreta-tcg.apk --repo "$GITHUB_REPOSITORY" --latest \
-            --title "Terreta TCG para Android (1.0.${GITHUB_RUN_NUMBER})" \
+            --title "Terreta TCG para Android (1.1.${GITHUB_RUN_NUMBER})" \
             --notes "Descarga terreta-tcg.apk desde el móvil e instálalo. Las versiones nuevas se instalan encima sin perder los datos."
